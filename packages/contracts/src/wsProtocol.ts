@@ -22,6 +22,7 @@ import type {
 	ExtensionCatalogEntry,
 	ExtensionQueryParams,
 	FileNode,
+	FileWriteResult,
 	GitCommit,
 	GitDiffScope,
 	GithubAuthStatus,
@@ -200,6 +201,7 @@ export const MCP_USER_SERVERS_PROTOCOL_VERSION = 125;
 export const ARTIFACT_ROLES_PROTOCOL_VERSION = 124;
 export const KEYBINDINGS_PROTOCOL_VERSION = 123;
 export const BROWSER_VIEW_PROTOCOL_VERSION = 122;
+export const FILE_WRITE_PROTOCOL_VERSION = 122;
 export const ARTIFACTS_PROTOCOL_VERSION = 121;
 export const IMAGE_REFS_PROTOCOL_VERSION = 120;
 export const IMAGES_ROUTE = "/images/";
@@ -517,6 +519,7 @@ export const WS_METHODS = {
 	prAuthors: "pr.authors",
 	fsReadDir: "fs.readDir",
 	fsReadFile: "fs.readFile",
+	fsWriteFile: "fs.writeFile",
 	fsCopy: "fs.copy",
 	fsDelete: "fs.delete",
 	fsRename: "fs.rename",
@@ -1247,6 +1250,10 @@ export interface WsMethodMap {
 	"fs.readFile": {
 		params: { workspaceId: string; path: string; maxBytes?: number };
 		result: { content: string; meta: ResourceMeta };
+	};
+	"fs.writeFile": {
+		params: { workspaceId: string; path: string; content: string; expectHash: string | null };
+		result: FileWriteResult;
 	};
 	"fs.copy": {
 		params: {

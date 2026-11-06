@@ -1,13 +1,5 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import {
-	chmodSync,
-	lstatSync,
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { randomBytes } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
 	ChangeReceipt,
@@ -17,7 +9,7 @@ import type {
 	Workspace,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { classifyBytes, decodeText, hashBytes, resolveWorktreeEntry } from "../fs";
+import { classifyBytes, decodeText, hashBytes, resolveWorktreeEntry, writeFileAtomic } from "../fs";
 import { readBlobBytesAtAsync, readPathModeAtAsync, resolveDiffRange } from "../git";
 import { loadWorkspaces } from "../persistence";
 import { claimAndTrashFile } from "../trash";
@@ -134,17 +126,7 @@ function identity(state: FileState): ChangeReceipt["before"] {
 function writeAtomic(abs: string, state: FileState): void {
 	if (state.bytes === null || state.mode === null)
 		throw new Error("Cannot write an absent file state");
-	const dir = dirname(abs);
-	mkdirSync(dir, { recursive: true });
-	const tmp = join(dir, `.thinkrail-revert-${process.pid}-${randomUUID().slice(0, 8)}.tmp`);
-	try {
-		writeFileSync(tmp, state.bytes);
-		chmodSync(tmp, state.mode);
-		renameSync(tmp, abs);
-	} catch (error) {
-		rmSync(tmp, { force: true });
-		throw error;
-	}
+	writeFileAtomic(abs, state.bytes, state.mode);
 }
 
 async function trashWorktreeFile(abs: string, parent: string): Promise<string> {

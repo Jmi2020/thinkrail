@@ -48,6 +48,7 @@ import {
 	EXTENSION_QUERY_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
+	FILE_WRITE_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	FS_MUTATIONS_PROTOCOL_VERSION,
 	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
@@ -1002,4 +1003,10 @@ test("the context breakdown is pinned to v146", () => {
 test("the Resources layout tool is pinned to v147", () => {
 	expect(PROTOCOL_VERSION).toBe(147);
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
+});
+
+test("the editor's compare-and-swap save is pinned to v122", () => {
+	expect(FILE_WRITE_PROTOCOL_VERSION).toBe(122);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FILE_WRITE_PROTOCOL_VERSION);
+	expect(WS_METHODS.fsWriteFile).toBe("fs.writeFile");
 });

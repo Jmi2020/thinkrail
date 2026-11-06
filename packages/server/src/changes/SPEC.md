@@ -25,7 +25,7 @@ The platform decision behind it is [[architecture]] decision #19; the rules belo
   `forgetWorkspaceChanges`, `retainReceipts`.
 - **Allowed deps:** `contracts` (`ChangeReceipt`/`RevertTarget`/`LineSpan`/`GitDiffScope`), `git`
   (`resolveDiffRange`, bounded `readBlobBytesAtAsync` + `readPathModeAtAsync`), `fs` (`resolveWorktreeEntry` for containment and the validated parent a trash claim is checked against, `classifyBytes`/
-  `hashBytes`/`decodeText` for identity and textness), `persistence` (workspace lookup), `trash`,
+  `hashBytes`/`decodeText` for identity and textness, `writeFileAtomic` for every write), `persistence` (workspace lookup), `trash`,
   `@thinkrail/shared/codedError`, Node `fs`/`crypto`/`path`.
 - **Forbidden:** `host`, `agent`, `reviews`; any write outside `fs`'s contained path; `unlink`.
 
@@ -78,8 +78,9 @@ The platform decision behind it is [[architecture]] decision #19; the rules belo
   `lstat`, and the original tree mode comes from `git ls-tree`; a symlink on either side is never followed.
   Equal bytes with a different mode are not a content revert and are refused. A whole-file restore
   applies the original Git mode (`100755` maps to executable permissions); a range keeps the worktree mode.
-- **Writes are atomic**: a temp file in the same directory, the selected mode applied, then `rename`.
-  A crash mid-write leaves either the old file or the new one, never a truncated one.
+- **Writes are atomic** through `fs`'s `writeFileAtomic` (shared with the editor's `fs.writeFile`): a temp
+  file in the same directory, the selected mode applied, then `rename`. A crash mid-write leaves either
+  the old file or the new one, never a truncated one.
 
 ## Receipts
 

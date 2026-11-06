@@ -599,7 +599,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `RESOURCE_META_PROTOCOL_VERSION` = v75: sha-256 `hash` + `byteLength`, both `null` when the resource is
   absent; `text` = valid UTF-8, BOM-aware, and not claimed by a recognized binary magic number (an ASCII
   PDF is a byte-only document; an SVG is text); optional `mime`, sniffed from magic bytes first and the
-  filename second. It rides `fs.readFile` and both sides of `git.diffFile`, whose `content` is `""`
+  filename second. It rides `fs.readFile`, `fs.writeFile`'s success and both sides of `git.diffFile`, whose `content` is `""`
   whenever `text` is false and whose `originalOid` is the resolved range start used to address the immutable
   `/blob` side — the host refuses to send a decoded binary, so a client renders byte-only resources from the
   `/files` + `/blob` HTTP routes and uses `hash` as the identity a comment anchor or a revert expectation names),
@@ -995,7 +995,12 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `false` returns the same authoritative membership/order without the synchronous per-workspace diff-stat
   fan-out used nowhere by navigation restoration / `fs.*` (**`fs.readFile`** answers
   `{ content, meta: ResourceMeta }`; with `maxBytes` (v106, the search palette's preview) a larger file is
-  refused with `FILE_TOO_LARGE` before it is read) / `git.*` / **`spec.graph`**
+  refused with `FILE_TOO_LARGE` before it is read; **`fs.writeFile`** (`FILE_WRITE_PROTOCOL_VERSION` = v122) is the
+  editor's save — `{ workspaceId, path, content, expectHash }` → **`FileWriteResult`**: `{ ok: true, meta }`
+  with the written bytes' `ResourceMeta`, or `{ ok: false, reason: "stale", currentHash }` when the file no
+  longer hashes to `expectHash` (`null` on either side = absent). Staleness is a typed result, not a
+  `STALE_VIEW` error, because the client needs `currentHash` to offer Overwrite and an error response
+  carries only `error` + `errorCode`; escapes and non-text targets stay plain errors) / `git.*` / **`spec.graph`**
   (the Specs-viewer whole-graph read, per workspace) / **`todo.*`** — **`list`**/**`add`**/**`update`**/
   **`remove`**, the chat's per-session TODO plan (keyed by `workspaceId` + `sessionId`; `add` tags the
   item `origin:"user"`), plus the review ops **`review`** (approve: record `reviewed` + the sha

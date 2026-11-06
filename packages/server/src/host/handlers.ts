@@ -163,6 +163,7 @@ import {
 	renameWorktreeEntry,
 	resolveWorktreeEntry,
 	resolveWorktreeFile,
+	writeFile,
 } from "../fs";
 import {
 	commitsAheadOf,
@@ -1127,6 +1128,10 @@ const handlers: WsHandlers = {
 			p.path,
 			p.maxBytes === undefined ? {} : { maxBytes: p.maxBytes },
 		);
+	},
+	"fs.writeFile": (p) => {
+		void ensureWatch(p.workspaceId);
+		return withChangeLock(p.workspaceId, async () => writeFile(p));
 	},
 	"fs.copy": (p) => {
 		void ensureWatch(p.destinationWorkspaceId);

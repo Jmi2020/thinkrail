@@ -2,7 +2,7 @@
 id: submodule-server-fs
 type: submodule-design
 status: active
-title: fs — contained worktree reads, copy, move and delete
+title: fs — contained worktree reads, the editor's compare-and-swap write, copy, move and delete
 parent: module-server
 depends-on: [module-contracts, submodule-server-trash]
 tags: [public-surface-checked]
@@ -10,7 +10,8 @@ tags: [public-surface-checked]
 
 ## Responsibility
 
-Read directories and files inside a workspace's worktree, path-contained; carry out the user-initiated
+Read directories and files inside a workspace's worktree, path-contained; write a text file back for the
+editor under a compare-and-swap; carry out the user-initiated
 mutations of the Files tree and the Artifacts tool — **copy** an entry into a worktree folder, **rename**
 or **move** one, and **delete** one to the OS trash —
 under the same containment; and decide **what a resource's bytes are** — the one byte-level
@@ -51,14 +52,30 @@ classification every content read in the host shares. Agent and review writes ar
   workspace lookup: `"file"` or `"dir"` for what the path names after following its contained symlink chain,
   `null` for anything `readFile`/`readDir` would refuse (an escape, `.git`) or that is missing or neither — the
   terminal's link lookup (`terminal.resolvePaths`, composed by `host`) asks it whether a printed path its
-  workspace owns exists. This module owns the path safety; its callers own the streaming and the writing. The `.git` segment is refused in the path as given and again in the symlink-resolved path. On
+  workspace owns exists. This module owns the path safety and the one atomic write primitive,
+  **`writeFileAtomic(abs, bytes, mode)`** (a temp file in the same directory, the mode applied, then
+  `rename` — a crash leaves the old file or the new one, never a truncated one; missing parent
+  directories are created); its callers own the streaming and decide what to write. The `.git` segment is refused in the path as given and again in the symlink-resolved path. On
   Windows the latter is also compared by on-disk spelling (`realpathSync.native`), because Bun's Windows
   `realpathSync` keeps the spelling it was given, so NTFS aliases (`.GIT`, `GIT~1`) are refused; elsewhere
   `realpathSync` already returns the on-disk spelling, so a case-insensitive volume (APFS) is covered by the
   segment check alone. An unfollowed leaf (delete, rename, move, copy, `changes` writes) is validated as an
   entry, never by its target: a non-link leaf by its on-disk spelling, a link leaf by being the very entry
   its folder's `.git` names (same `dev`/`ino`), so a `.git` that is itself a link cannot be renamed or
-  trashed through an alias either. A leaf that cannot be resolved (it does not exist yet) is not an alias. **`workspaceRelativePath(root, path)`** is the one
+  trashed through an alias either. A leaf that cannot be resolved (it does not exist yet) is not an alias.
+  **`writeFile({ workspaceId, path, content, expectHash })`** is the editor's save
+  (`fs.writeFile`): containment exactly as `changes` resolves it (`resolveWorktreeEntry`, then `lstat`, so
+  a symlink, directory or other non-regular leaf is refused rather than followed or replaced), then one
+  **synchronous** read → sha-256 → compare → write pass. `expectHash` is the hash of the bytes the edit
+  started from (`null` = the path is absent, so a save can recreate a file deleted under the editor).
+  A mismatch writes nothing and **answers** `{ ok: false, reason: "stale", currentHash }` (`null` when the
+  file is gone) instead of throwing: staleness is the expected outcome of the agent editing the same
+  file, the client needs the current hash to offer Overwrite, and a `WsResponse` error carries only
+  `error` + `errorCode`. A target whose current bytes are not text is refused as an error — the editor
+  only opens text — and so are escapes and `.git`. The content is written as UTF-8 (a BOM the client
+  kept is a character of the string, so it round-trips); an existing file keeps its permission bits and a
+  new one gets `0644`. Success answers the written bytes' `ResourceMeta`, so the client's base hash is the
+  host's own reading of what landed. **`workspaceRelativePath(root, path)`** is the one
   conversion from a native or absolute path to the wire's worktree-relative POSIX form (architecture
   Decision 22): resolved against the root, `null` when outside (a name such as `..env` is inside), `""` for
   the root itself. `reviews` normalizes anchors through it. It keeps host
@@ -145,13 +162,14 @@ classification every content read in the host shares. Agent and review writes ar
   fallback and treating
   `null` bytes as absence (`hash`/`byteLength` null, `text: true` — nothing to decode, and the empty
   string it pairs with is valid text).
-- **Public surface (barrel):** `readDir`, `readFile`, `readableFileSize`, `resolveWorktreeFile`,
-  `resolveWorktreeEntry`, `workspaceRelativePath`, `worktreeEntryKind`,
+- **Public surface (barrel):** `readDir`, `readFile`, `writeFile`, `writeFileAtomic`, `readableFileSize`,
+  `resolveWorktreeFile`, `resolveWorktreeEntry`, `workspaceRelativePath`, `worktreeEntryKind`,
   `copyWorktreeEntry`, `deleteWorktreeEntry`, `renameWorktreeEntry`, `moveWorktreeEntry`,
   `classifyBytes`, `CONTENT_SNIFF_BYTES`, `mimeFromPath`,
   `hashBytes`, `decodeText`, `resourceMeta`.
 - **Allowed deps:** `persistence` (workspace lookup); `trash` (`claimAndTrashFile`, the delete);
-  `contracts` (`FileNode`, `ResourceMeta`); `shared` (`CodedError`, `DELETE_CLAIM_PREFIX`); Node
+  `contracts` (`FileNode`, `ResourceMeta`,
+  `FileWriteResult`); `shared` (`CodedError`, `DELETE_CLAIM_PREFIX`); Node
   `fs`/`path`/`crypto`/`stream`/`timers`.
 - **Forbidden:** `host`; sibling features.
 
@@ -163,6 +181,12 @@ classification every content read in the host shares. Agent and review writes ar
   revert's `expect` hash disagree about the same bytes.
 - **A mutation never overwrites and never hard-deletes.** Every create is exclusive, and the only removal
   is the OS trash; that is what makes a mistaken paste or delete recoverable without an undo of its own.
+- **The save's compare-and-swap is atomic because it never yields.** Read, hash, compare and rename run
+  without an `await`, so no other host request — a `change.revert`, another save — can land between
+  the check and the write; the host additionally runs `fs.writeFile` on the per-workspace change chain
+  ([[submodule-server-host]]) so a save never interleaves with a revert's own load → verify → write. A
+  process outside the host (the user's own editor) can still race the rename; that window is the same
+  one every editor has and is not closed here.
 - **Extension never beats the bytes.** A `.md` file whose content is a PNG reports `image/png`; the
   filename is consulted only when the bytes say nothing, so a mislabelled resource cannot talk a
   renderer into parsing it as text.

@@ -485,6 +485,10 @@ export interface ResourceMeta {
 	mime?: string;
 }
 
+export type FileWriteResult =
+	| { ok: true; meta: ResourceMeta }
+	| { ok: false; reason: "stale"; currentHash: string | null };
+
 export interface SpecGraphNode {
 	id: string;
 	type: string;
