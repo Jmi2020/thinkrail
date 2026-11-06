@@ -51,6 +51,7 @@ import { ReviewPanel, selectActiveReviewedPath } from "../panels/ReviewPanel";
 import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/reviewModel";
 import { SpecsPanel } from "../panels/SpecsPanel";
 import { TerminalWorkbenchBody, useTerminalClose } from "../panels/TerminalWorkbench";
+import { useFileTabClose } from "../panels/useFileTabClose";
 import { useWorkspaceArtifacts } from "../panels/useWorkspaceArtifacts";
 import { useWorkspaceReview } from "../panels/useWorkspaceReview";
 import { useWorkspaceSpecs } from "../panels/useWorkspaceSpecs";
@@ -71,6 +72,7 @@ import {
 	selectChatWorkspaceTitle,
 	selectContextProject,
 	selectDiffTabTargetRef,
+	selectDirtyFileTabIdentities,
 	selectLayoutToolShowing,
 	selectRailPlanSessionId,
 	selectReviewDraftCount,
@@ -467,6 +469,11 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
 	const deletedSessions = useAppStore((state) => state.deletedSessionsByWorkspace[workspaceId]);
 	const terminalClose = useTerminalClose();
+	const fileClose = useFileTabClose();
+	const dirtyFiles = useAppStore(
+		useShallow((state) => selectDirtyFileTabIdentities(state, workspaceId)),
+	);
+	const dirtyFileSet = useMemo(() => new Set(dirtyFiles), [dirtyFiles]);
 	const isChat = workspace != null && isChatWorkspace(workspace);
 	const chatTitle = useAppStore((state) =>
 		isChat
@@ -985,21 +992,34 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			}
 			if (tab.kind !== "file" && tab.kind !== "diff") return null;
 			const flag = reviewFlagForPaths(reviewFlagByPath, tabReviewPaths(tab));
-			return flag ? (
-				<span
-					data-testid="review-tab-flag"
-					data-flag={flag}
-					className={
-						flag === "draft"
-							? "shrink-0 tr-text-eyebrow text-primary"
-							: "shrink-0 tr-text-eyebrow text-text-subtle"
-					}
-				>
-					{t("shell.workbench.reviewFlag")}
-				</span>
-			) : null;
+			const dirty = tab.kind === "file" && dirtyFileSet.has(layoutResourceIdentity(tab));
+			return (
+				<>
+					{dirty ? (
+						<span
+							data-testid="file-tab-dirty"
+							role="img"
+							aria-label={t("shell.workbench.unsavedChanges")}
+							className="size-6 shrink-0 rounded-full bg-primary"
+						/>
+					) : null}
+					{flag ? (
+						<span
+							data-testid="review-tab-flag"
+							data-flag={flag}
+							className={
+								flag === "draft"
+									? "shrink-0 tr-text-eyebrow text-primary"
+									: "shrink-0 tr-text-eyebrow text-text-subtle"
+							}
+						>
+							{t("shell.workbench.reviewFlag")}
+						</span>
+					) : null}
+				</>
+			);
 		},
-		[artifactsUnseen, reviewDraftCount, reviewFlagByPath, t, workspaceId],
+		[artifactsUnseen, dirtyFileSet, reviewDraftCount, reviewFlagByPath, t, workspaceId],
 	);
 
 	const renderEmptyCenter = useCallback(
@@ -1171,33 +1191,46 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						else close();
 						return;
 					}
-					const prepared = prepare();
-					const closedIdentity = layoutResourceIdentity(tab);
-					void commitWorkspaceLayout(
-						workspaceId,
-						prepared.document,
-						document ? { baseDocument: document } : {},
-					)
-						.then(() => {
-							const state = useAppStore.getState();
-							const current = state.layoutDocumentsByWorkspace[workspaceId];
-							if (
-								current &&
-								collectAllGroups(current)
-									.flatMap((group) => group.tabs)
-									.some((candidate) => layoutResourceIdentity(candidate) === closedIdentity)
-							) {
-								return;
-							}
-							const currentAttention = state.layoutAttentionByWorkspace[workspaceId];
-							prepared.onAccepted(
-								current && currentAttention
-									? { document: current, attention: currentAttention }
-									: undefined,
-							);
-							releaseClosedTab(workspaceId, tab);
-						})
-						.catch(() => {});
+					const closeResource = () => {
+						const latest = useAppStore.getState().layoutDocumentsByWorkspace[workspaceId];
+						const prepared = prepare(latest);
+						const closedIdentity = layoutResourceIdentity(tab);
+						void commitWorkspaceLayout(
+							workspaceId,
+							prepared.document,
+							latest ? { baseDocument: latest } : {},
+						)
+							.then(() => {
+								const state = useAppStore.getState();
+								const current = state.layoutDocumentsByWorkspace[workspaceId];
+								if (
+									current &&
+									collectAllGroups(current)
+										.flatMap((group) => group.tabs)
+										.some((candidate) => layoutResourceIdentity(candidate) === closedIdentity)
+								) {
+									return;
+								}
+								const currentAttention = state.layoutAttentionByWorkspace[workspaceId];
+								prepared.onAccepted(
+									current && currentAttention
+										? { document: current, attention: currentAttention }
+										: undefined,
+								);
+								releaseClosedTab(workspaceId, tab);
+							})
+							.catch(() => {});
+					};
+					const file =
+						tab.kind === "file"
+							? findEditorResource(
+									useAppStore.getState().tabsByWorkspace[workspaceId] ?? NO_EDITOR_TABS,
+									tab.id,
+									layoutResourceIdentity(tab),
+								)
+							: undefined;
+					if (file?.kind === "file") fileClose.requestClose(file, closeResource);
+					else closeResource();
 				}}
 				onNewChat={startChat}
 				onNewTerminal={(groupId, area, options) =>
@@ -1216,6 +1249,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				onGestureCanceled={() => toast.info(t("shell.workbench.gestureCanceled"))}
 			/>
 			{terminalClose.confirmation}
+			{fileClose.confirmation}
 		</div>
 	);
 }

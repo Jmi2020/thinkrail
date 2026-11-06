@@ -166,6 +166,10 @@ import {
 
 export type ExtensionCatalogRead = ExtensionCatalogEntry[] | "loading" | "failed";
 
+export interface FileTabEdit {
+	draft: string;
+	conflict?: { diskHash: string | null };
+}
 export interface FileTab {
 	kind: "file";
 	id: string;
@@ -178,6 +182,7 @@ export interface FileTab {
 	viewState?: unknown;
 	loadedTick?: number;
 	reveal?: FileReveal;
+	edit?: FileTabEdit;
 }
 export interface FileReveal {
 	line: number;
@@ -1594,6 +1599,9 @@ interface AppState {
 		meta: ResourceMeta | undefined,
 		tick: number,
 	) => void;
+	setFileTabDraft: (workspaceId: string, id: string, draft: string | null) => void;
+	markFileTabSaved: (workspaceId: string, id: string, content: string, meta: ResourceMeta) => void;
+	setFileTabConflict: (workspaceId: string, id: string, diskHash: string | null) => void;
 	updateDiffTabContent: (
 		workspaceId: string,
 		id: string,
@@ -2147,6 +2155,43 @@ function patchResourceTab(
 				tab.id === id && (tab.kind === "file" || tab.kind === "diff") ? patch(tab) : tab,
 			),
 		},
+	};
+}
+
+function patchFileTab(
+	state: Pick<AppState, "tabsByWorkspace">,
+	workspaceId: string,
+	id: string,
+	patch: (tab: FileTab) => FileTab,
+): Partial<AppState> {
+	const tabs = state.tabsByWorkspace[workspaceId] ?? [];
+	const index = tabs.findIndex((tab) => tab.id === id && tab.kind === "file");
+	const current = tabs[index];
+	if (current?.kind !== "file") return {};
+	const next = patch(current);
+	if (next === current) return {};
+	return { tabsByWorkspace: { ...state.tabsByWorkspace, [workspaceId]: tabs.with(index, next) } };
+}
+
+function keepEditedTab(
+	state: Pick<AppState, "previewTabByWorkspace" | "layoutIntents" | "layoutDocumentsByWorkspace">,
+	workspaceId: string,
+	tab: FileTab,
+): Partial<AppState> {
+	const placement = selectLayoutResourcePlacement(state, workspaceId, tab);
+	return {
+		previewTabByWorkspace:
+			state.previewTabByWorkspace[workspaceId] === tab.id
+				? omitKey(state.previewTabByWorkspace, workspaceId)
+				: state.previewTabByWorkspace,
+		layoutIntents: appendLayoutIntent(state.layoutIntents, {
+			kind: "select",
+			workspaceId,
+			tabId: placement?.tabId ?? tab.id,
+			keep: true,
+			focus: false,
+			countNavigation: false,
+		}),
 	};
 }
 
@@ -4073,26 +4118,57 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	updateFileTabContent: (workspaceId, id, content, meta, tick) =>
+		set((s) =>
+			s.removedWorkspaceIds[workspaceId]
+				? {}
+				: patchFileTab(s, workspaceId, id, (tab) => {
+						if (!tab.edit) {
+							return {
+								...tab,
+								content,
+								...(meta === undefined ? {} : { meta }),
+								loadedTick: tick,
+							};
+						}
+						const diskHash = meta?.hash ?? null;
+						const edit =
+							diskHash === (tab.meta?.hash ?? null) || tab.edit.conflict?.diskHash === diskHash
+								? tab.edit
+								: { ...tab.edit, conflict: { diskHash } };
+						return { ...tab, loadedTick: tick, edit };
+					}),
+		),
+	setFileTabDraft: (workspaceId, id, draft) =>
 		set((s) => {
-			if (s.removedWorkspaceIds[workspaceId]) return {};
-			const tabs = s.tabsByWorkspace[workspaceId] ?? [];
-			if (!tabs.some((tab) => tab.id === id && tab.kind === "file")) return {};
-			return {
-				tabsByWorkspace: {
-					...s.tabsByWorkspace,
-					[workspaceId]: tabs.map((tab) =>
-						tab.id === id && tab.kind === "file"
-							? {
-									...tab,
-									content,
-									...(meta === undefined ? {} : { meta }),
-									loadedTick: tick,
-								}
-							: tab,
-					),
-				},
-			};
+			const tab = (s.tabsByWorkspace[workspaceId] ?? []).find(
+				(candidate): candidate is FileTab => candidate.id === id && candidate.kind === "file",
+			);
+			if (!tab || s.removedWorkspaceIds[workspaceId]) return {};
+			if (draft === null) {
+				if (!tab.edit) return {};
+				return patchFileTab(s, workspaceId, id, ({ edit: _dropped, ...clean }) => clean);
+			}
+			if (tab.edit?.draft === draft) return {};
+			const patched = patchFileTab(s, workspaceId, id, (current) => ({
+				...current,
+				edit: { ...current.edit, draft },
+			}));
+			return tab.edit ? patched : { ...patched, ...keepEditedTab(s, workspaceId, tab) };
 		}),
+	markFileTabSaved: (workspaceId, id, content, meta) =>
+		set((s) =>
+			patchFileTab(s, workspaceId, id, ({ edit, ...tab }) =>
+				edit && edit.draft !== content
+					? { ...tab, content, meta, edit: { draft: edit.draft } }
+					: { ...tab, content, meta },
+			),
+		),
+	setFileTabConflict: (workspaceId, id, diskHash) =>
+		set((s) =>
+			patchFileTab(s, workspaceId, id, (tab) =>
+				tab.edit ? { ...tab, edit: { ...tab.edit, conflict: { diskHash } } } : tab,
+			),
+		),
 	updateDiffTabContent: (
 		workspaceId,
 		id,

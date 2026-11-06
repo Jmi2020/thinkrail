@@ -1042,6 +1042,15 @@ export function selectAttentionCenterResourceCacheKey(
 	return cache?.id ?? null;
 }
 
+export function selectDirtyFileTabIdentities(
+	state: { tabsByWorkspace: Record<string, EditorTab[]> },
+	workspaceId: string,
+): string[] {
+	return (state.tabsByWorkspace[workspaceId] ?? []).flatMap((tab) =>
+		tab.kind === "file" && tab.edit ? [layoutResourceIdentity(tab)] : [],
+	);
+}
+
 export function selectAttentionCenterResourceReady(
 	state: CenterResourceCacheState,
 	workspaceId: string,

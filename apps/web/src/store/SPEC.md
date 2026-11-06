@@ -803,7 +803,8 @@ components. The **Skills-reload badge** rides the same tick without a separate s
   **`selectSkillsStale(state, workspaceId, sessionId)`** = `skillChangeTick > syncedTick` — store-derived
   (survives `ChatView`'s tab-switch remount) and per-session (a sibling/newer chat that loaded the current
   skills is not flagged; a reload clears only its own). `updateFileTabContent` writes content, `ResourceMeta`,
-  and the captured fs tick together. Its diff twin, `updateDiffTabContent`, additionally writes both sides'
+  and the captured fs tick together — except on a tab holding a draft, where it advances only the tick and
+  records a conflict when the read's hash is not the draft's base (below). Its diff twin, `updateDiffTabContent`, additionally writes both sides'
   metadata, the resolved original oid, and `loadedTarget`; a `DiffTab` is stale in either the fs-tick or review-target
   dimension, and neither identity may outlive the content it describes. The transient
   A **`reveal-tool` `LayoutIntent`** is the arrangement-agnostic request to reveal/focus a singleton
@@ -863,7 +864,18 @@ again, and when a renderer id is named switches the tab to it (dropping the opaq
 renderer, which reports the `tick` it applied; **`clearFileTabReveal(workspaceId, id, tick)`** then drops
 the reveal (only while it still carries that tick, so a newer reveal survives), so a remount restores the
 tab's saved `viewState` instead of jumping back to the hit. Like `rendererId` and `viewState`, the reveal
-lives only in this client's tab cache, never in the persisted layout document. Diff-only presentation keeps
+lives only in this client's tab cache, never in the persisted layout document.
+A `FileTab` being edited carries **`edit: { draft, conflict? }`** — present exactly while the tab is dirty
+(the selector `selectDirtyFileTabIdentities` lists those tabs' layout identities for the tab strip's dot).
+The draft's base is the tab's own `content`/`meta`: while a draft exists nothing moves them except a save,
+so `meta.hash` is the `expectHash` a save sends and no separate base field can drift from it.
+`setFileTabDraft(workspaceId, id, draft | null)` writes or clears it (clearing drops a conflict too); the
+first draft also **keeps a preview tab** in the same `set`, exactly as `recordChangesTabProgress` does, so
+opening another file cannot replace unsaved work through the preview slot. `markFileTabSaved(workspaceId, id,
+content, meta)` moves the base to what was written and clears the edit only when the draft still equals it
+(the user may have typed while the save was in flight). `setFileTabConflict(workspaceId, id, diskHash)`
+records `conflict: { diskHash }` (`null` = deleted on disk) on a tab that still has a draft. Drafts are memory
+only, like the rest of the tab cache. Diff-only presentation keeps
 `view` split|inline via
 `setDiffTabView` (an explicit user choice; absent means the pane adapts to its width) and
 `ignoreWhitespace` via `setDiffTabIgnoreWhitespace`. Automatic layout never writes this field, so a

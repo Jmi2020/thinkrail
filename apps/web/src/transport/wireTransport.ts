@@ -32,6 +32,7 @@ import {
 	EXTENSION_QUERY_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
+	FILE_WRITE_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
@@ -127,6 +128,10 @@ export function respondToTool(
 
 export function supportsChangeMutations(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= CHANGE_MUTATIONS_PROTOCOL_VERSION;
+}
+
+export function supportsFileWrite(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= FILE_WRITE_PROTOCOL_VERSION;
 }
 
 export function supportsRichAnchors(protocolVersion: number | null): boolean {

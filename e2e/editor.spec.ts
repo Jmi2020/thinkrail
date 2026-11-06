@@ -72,7 +72,9 @@ test("opens a non-markdown file straight to Monaco with no rendered-view toggle"
 
 	await expect(page.getByTestId("editor-tab").filter({ hasText: "notes.txt" })).toBeVisible();
 	await expect(page.getByTestId("editor-pane")).toContainText("plain-text-fixture");
-	await expect(page.getByTestId("resource-view-toggle")).toHaveCount(0);
+	await expect(
+		page.getByTestId("resource-view-toggle").locator("[data-testid^='view-toggle-']"),
+	).toHaveCount(0);
 	await expect(page.getByTestId("markdown-preview")).toHaveCount(0);
 });
 
@@ -329,4 +331,138 @@ test("an on-disk change updates the open Monaco editor in place", async ({ page 
 	await expect(visibleEditor(page)).toContainText("after", { timeout: 10_000 });
 	await expect(visibleEditor(page)).not.toContainText("before");
 	await expect(visibleEditor(page)).toHaveAttribute("data-e2e-mount", "first");
+});
+
+async function openEditableFile(page: Page, content: string) {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	const path = join(workspace.worktreePath, "edit.ts");
+	writeFileSync(path, content);
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: "edit.ts" }).dblclick();
+	await expect(visibleEditor(page)).toContainText(content.trim());
+	return { path, tab: page.getByTestId("editor-tab").filter({ hasText: "edit.ts" }) };
+}
+
+async function pressEditorShortcut(page: Page, key: string) {
+	// Monaco picks Cmd vs Ctrl from the user agent, which the Desktop Chrome device pins to Windows.
+	const apple = await page.evaluate(() => navigator.userAgent.includes("Macintosh"));
+	await page.keyboard.press(`${apple ? "Meta" : "Control"}+${key}`);
+}
+
+async function typeAtLineEnd(page: Page, line: string, text: string) {
+	await visibleEditor(page).getByText(line, { exact: true }).click();
+	await page.keyboard.press("End");
+	await page.keyboard.type(text);
+}
+
+test("typing marks a previewed file dirty and keeps it; Mod+S writes the disk and says Saved", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	const path = join(workspace.worktreePath, "edit.ts");
+	writeFileSync(path, "export const value = 1;\n");
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: "edit.ts" }).click();
+	const tab = page.getByTestId("editor-tab").filter({ hasText: "edit.ts" });
+	await expect(tab).toHaveAttribute("data-preview", "true");
+	await expect(page.getByTestId("file-save")).toBeDisabled();
+
+	await typeAtLineEnd(page, "export const value = 1;", " // edited");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+	await expect(tab).toHaveAttribute("data-preview", "false");
+	await expect(page.getByTestId("file-save")).toBeEnabled();
+
+	await pressEditorShortcut(page, "s");
+	await expect(page.getByTestId("toast").filter({ hasText: "Saved edit.ts" })).toBeVisible();
+	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // edited\n");
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	await expect(page.getByTestId("file-save")).toBeDisabled();
+});
+
+test("undo back to the saved text clears the dot, and the Save button saves a draft kept across a tab switch", async ({
+	page,
+}) => {
+	const { path, tab } = await openEditableFile(page, "export const value = 1;\n");
+
+	await typeAtLineEnd(page, "export const value = 1;", "!");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+	await pressEditorShortcut(page, "z");
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	await expect(visibleEditor(page)).toContainText("export const value = 1;");
+
+	await typeAtLineEnd(page, "export const value = 1;", " // kept");
+	await page.getByTestId("file-node").filter({ hasText: "notes.txt" }).dblclick();
+	await expect(visibleEditor(page)).toContainText("plain-text-fixture");
+	await tab.click();
+	await expect(visibleEditor(page)).toContainText("export const value = 1; // kept");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+
+	await page.getByTestId("file-save").click();
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // kept\n");
+
+	await visibleEditor(page).getByText("export const value = 1; // kept", { exact: true }).click();
+	await pressEditorShortcut(page, "z");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+	await expect(visibleEditor(page)).not.toContainText("// kept");
+});
+
+test("closing a dirty file tab asks before discarding the draft", async ({ page }) => {
+	const { path, tab } = await openEditableFile(page, "export const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // draft");
+
+	await tab.hover();
+	await tab.getByTestId("editor-tab-close").click();
+	const dialog = page.getByTestId("confirm-dialog");
+	await expect(dialog).toContainText("Discard unsaved changes?");
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+
+	await tab.getByRole("tab").focus();
+	await page.keyboard.press("Delete");
+	await expect(dialog).toBeVisible();
+	await page.getByTestId("file-close-discard").click();
+	await expect(tab).toHaveCount(0);
+	expect(readFileSync(path, "utf8")).toBe("export const value = 1;\n");
+});
+
+test("an on-disk change under a draft raises the conflict banner; Reload takes the disk", async ({
+	page,
+}) => {
+	const { path, tab } = await openEditableFile(page, "export const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // mine");
+
+	writeFileSync(path, "export const value = 'agent';\n");
+	const banner = page.getByTestId("file-conflict-banner");
+	await expect(banner).toContainText("Changed on disk since you started editing", {
+		timeout: 10_000,
+	});
+	await expect(visibleEditor(page)).toContainText("export const value = 1; // mine");
+
+	await page.getByTestId("file-conflict-reload").click();
+	await expect(banner).toHaveCount(0);
+	await expect(visibleEditor(page)).toContainText("export const value = 'agent';");
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	expect(readFileSync(path, "utf8")).toBe("export const value = 'agent';\n");
+});
+
+test("Overwrite writes the draft over a disk change that refused the save", async ({ page }) => {
+	const { path, tab } = await openEditableFile(page, "export const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // mine");
+
+	writeFileSync(path, "export const value = 'agent';\n");
+	await pressEditorShortcut(page, "s");
+	const banner = page.getByTestId("file-conflict-banner");
+	await expect(banner).toBeVisible({ timeout: 10_000 });
+	expect(readFileSync(path, "utf8")).toBe("export const value = 'agent';\n");
+
+	await page.getByTestId("file-conflict-overwrite").click();
+	await expect(banner).toHaveCount(0);
+	await expect(page.getByTestId("toast").filter({ hasText: "Saved edit.ts" })).toBeVisible();
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // mine\n");
+	await expect(visibleEditor(page)).toContainText("export const value = 1; // mine");
 });

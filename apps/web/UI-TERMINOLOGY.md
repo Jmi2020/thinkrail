@@ -164,7 +164,8 @@ Children:
 | Center Group | `CenterGroupView` in `Workbench` | `center-group` | One leaf: tab strip + locally selected body |
 | Group Header | `TabStrip` plus injected group controls in `Workbench` | `center-tab-strip` | Fixed one-row chrome containing the ARIA tablist, scrolling, searchable overflow, and group actions |
 | Tab | `WorkbenchTab` | `editor-tab` / `terminal-tab` | One canonical placement; `data-preview` marks a preview; file and diff tabs offer Copy path / Copy relative path (`tab-copy-path` / `tab-copy-relative-path`) and host file-manager reveal (`file-reveal`), also in the Active tab palette |
-| — Tab Close | inline `X` action | `editor-tab-close` | Close the placement (not the underlying durable resource) |
+| — Unsaved Dot | injected tab adornment | `file-tab-dirty` | A file tab holding unsaved edits |
+| — Tab Close | inline `X` action | `editor-tab-close` | Close the placement (not the underlying durable resource); asks first for unsaved edits (`file-close-discard`) |
 | New-Chat Button | injected center action | `new-chat` | Open a fresh chat tab |
 | Chat-History Menu | `shell/WorkspaceChatHistory.tsx` | `chat-history` | Reopen or delete closed/disk-only chats |
 | Editor Pane | injected selected body | `editor-pane` | Locally selected center body |
@@ -175,8 +176,9 @@ Tab-body components:
 
 | Canonical name | Implementation | Tab kind | Responsibility |
 |---|---|---|---|
-| File Pane | `panels/FilePane.tsx` → `FilePane` | `FileTab` | Registry-dispatched file viewer; richer formats get renderer toggles |
-| — Code File | `resource-renderers/support/MonacoEditor.tsx` / `resource-renderers/renderers/code/PierreFile.tsx` (lazy) | — | Read-only Monaco source on desktop, Pierre source on phones |
+| File Pane | `panels/FilePane.tsx` → `FilePane` | `FileTab` | Registry-dispatched file view and editor; richer formats get renderer toggles, editable text gets a **Save** button (`file-save`) |
+| — File Conflict Banner | `panels/FileConflictBanner.tsx` → `FileConflictBanner` | — | "Changed on disk since you started editing" with **Reload** / **Overwrite** (`file-conflict-banner`) |
+| — Code File | `resource-renderers/support/MonacoEditor.tsx` / `resource-renderers/renderers/code/PierreFile.tsx` (lazy) | — | Editable Monaco source on desktop (read-only against a host without `fs.writeFile`), read-only Pierre source on phones |
 | — Markdown Preview | `resource-renderers/support/MarkdownPreview.tsx` → `MarkdownPreview` (lazy) | — | Rendered markdown (document skin) |
 | Diff Pane | `panels/DiffPane.tsx` → `DiffPane` | `DiffTab` | File diff; Wrap lines, Split\|Inline or Source\|Rendered toggle |
 | — Source Diff | `resource-renderers/renderers/code/PierreDiff.tsx` (lazy) | — | Read-only Pierre split/unified source diff with review and hunk actions |

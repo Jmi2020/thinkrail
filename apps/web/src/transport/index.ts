@@ -40,6 +40,7 @@ export {
 	supportsChangeMutations,
 	supportsExtensionQuery,
 	supportsExtensionSettings,
+	supportsFileWrite,
 	supportsFonts,
 	supportsHostUpdateRun,
 	supportsKeybindings,
