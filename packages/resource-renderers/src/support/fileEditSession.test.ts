@@ -10,7 +10,12 @@ function fakeModel(initial: string) {
 	const fire = () => {
 		for (const listener of listeners) listener();
 	};
-	const model: EditableText & { type(more: string): void; undo(): void; replaced: number } = {
+	const model: EditableText & {
+		type(more: string): void;
+		erase(count: number): void;
+		undo(): void;
+		replaced: number;
+	} = {
 		replaced: 0,
 		text: () => text,
 		version: () => version,
@@ -29,6 +34,13 @@ function fakeModel(initial: string) {
 		type(more) {
 			undo.push({ text, version });
 			text += more;
+			latest += 1;
+			version = latest;
+			fire();
+		},
+		erase(count) {
+			undo.push({ text, version });
+			text = text.slice(0, -count);
 			latest += 1;
 			version = latest;
 			fire();
@@ -108,4 +120,24 @@ test("a clean model follows the saved text, and revert drops a draft for the tex
 	expect(model.text()).toBe("disk\n");
 	expect(session.dirty).toBe(false);
 	expect(reports).toEqual([true, false]);
+});
+
+test("saving text typed and then erased by hand back to the saved text marks the model clean", () => {
+	const { model, session, reports } = watched("a\n");
+	model.type("x");
+	model.erase(1);
+	expect(session.dirty).toBe(true);
+	session.syncSaved("a\n");
+	expect(session.dirty).toBe(false);
+	expect(model.replaced).toBe(0);
+	expect(reports).toEqual([true, false]);
+});
+
+test("re-announcing the unchanged saved text keeps a dirty model's way back to clean", () => {
+	const { model, session } = watched("a\n");
+	model.type("x");
+	session.syncSaved("a\n");
+	expect(session.dirty).toBe(true);
+	model.undo();
+	expect(session.dirty).toBe(false);
 });

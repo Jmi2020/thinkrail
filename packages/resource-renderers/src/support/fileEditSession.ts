@@ -42,15 +42,16 @@ export function createFileEditSession(model: EditableText, saved: string): FileE
 		},
 		text: () => model.text(),
 		syncSaved(text) {
-			if (text === savedText) return;
+			const moved = text !== savedText;
 			savedText = text;
 			if (!dirty) {
+				if (!moved) return;
 				replaceQuietly(text);
 				savedVersion = model.version();
 			} else if (model.text() === text) {
 				savedVersion = model.version();
 				setDirty(false);
-			} else {
+			} else if (moved) {
 				savedVersion = null;
 			}
 		},

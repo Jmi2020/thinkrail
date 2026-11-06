@@ -533,3 +533,15 @@ test("a dirty source view refuses new review comments until it is saved", async 
 	await addComment.click();
 	await expect(page.getByTestId("review-composer")).toBeVisible();
 });
+
+test("saving text typed and erased back by hand clears the dot", async ({ page }) => {
+	const { path, tab } = await openEditableFile(page, "export const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", "!");
+	await page.keyboard.press("Backspace");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+
+	await pressEditorShortcut(page, "s");
+	await expect(page.getByTestId("toast").filter({ hasText: "Saved edit.ts" })).toBeVisible();
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	expect(readFileSync(path, "utf8")).toBe("export const value = 1;\n");
+});

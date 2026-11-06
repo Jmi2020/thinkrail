@@ -44,8 +44,8 @@ export async function saveFileTab(
 		});
 		if (result.ok) {
 			useAppStore.getState().markFileTabSaved(workspaceId, id, content, result.meta);
-			if (session) session.syncSaved(content);
-			else useAppStore.getState().setFileTabDirty(workspaceId, id, false);
+			if (!session) useAppStore.getState().setFileTabDirty(workspaceId, id, false);
+			else if (editingSession(key) === session) session.syncSaved(content);
 			toast.success(t("panels.filePane.saved", { name: tab.name }));
 		} else {
 			useAppStore.getState().setFileTabConflict(workspaceId, id, result.currentHash);

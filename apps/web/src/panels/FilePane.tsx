@@ -75,8 +75,8 @@ export function FilePane({ tab }: { tab: FileTab }) {
 			const store = useAppStore.getState();
 			if (discardOnApply.current) {
 				discardOnApply.current = false;
-				editingSession(sessionKey)?.revert(content);
 				store.setFileTabDirty(tab.workspaceId, tab.id, false);
+				editingSession(sessionKey)?.revert(content);
 			}
 			store.updateFileTabContent(tab.workspaceId, tab.id, content, meta, tick);
 		},

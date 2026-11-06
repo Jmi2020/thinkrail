@@ -932,8 +932,9 @@ content's own height.
   comparison runs on the **model's** `onDidChangeContent`, never the editor's `onDidChangeModelContent`: the
   editor relays an undo before the model restores its alternative version, so an editor-level listener sees
   an undo to the saved text as one more edit and the dot never clears. When the saved text moves
-  (`syncSaved`) a clean model is replaced; a dirty one that already equals it (a save the user did not type
-  past) becomes the saved version and keeps its undo history; any other dirty model stays as it is and stays
+  (`syncSaved`) a clean model is replaced; a dirty one that equals the saved text — a save the user did
+  not type past, or a hand edit back to the text on disk, even when the saved text did not move — becomes
+  the saved version and keeps its undo history; any other dirty model stays as it is and stays
   dirty until the next save, because no version equals the saved text any more. Only `revert` (Reload)
   replaces a dirty model. Text crosses as `getValue(undefined, true)`, which keeps a leading BOM that Monaco
   moves out of the buffer, so a BOM file round-trips and a save never looks like a change; line endings

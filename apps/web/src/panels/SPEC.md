@@ -3526,7 +3526,8 @@ menu has closed, because a closing menu returns focus to its row; disabled
     **Save** button (`file-save`, disabled while the tab is clean; the toolbar shows for every editable
     file) all run **`saveFileTab(workspaceId, tabId, { text?, expectHash? })`** (`saveFileTab.ts`):
     `fs.writeFile` with the text the editor handed over (else the session's) and the tab's base hash
-    (`meta.hash`); `ok` → `markFileTabSaved`, the session's `syncSaved`, and a "Saved" success toast;
+    (`meta.hash`); `ok` → `markFileTabSaved`, the session's `syncSaved` (skipped when the tab was closed
+    while the write was in flight — its model is gone, and the write still landed), and a "Saved" toast;
     `stale` → `setFileTabConflict(currentHash)`; any other failure → an error toast with the draft kept. One
     save per tab is in flight; a save or Overwrite requested meanwhile runs once after it settles, with the
     latest text.
