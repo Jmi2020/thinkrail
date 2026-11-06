@@ -4,7 +4,6 @@ import {
 	lstatSync,
 	mkdirSync,
 	readFileSync,
-	realpathSync,
 	renameSync,
 	rmSync,
 	type Stats,
@@ -13,7 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import type { FileWriteResult } from "@thinkrail/contracts";
 import { classifyBytes, hashBytes, resourceMeta } from "./content";
-import { resolveWorktreeFile } from "./files";
+import { resolveWorktreeWriteTarget } from "./files";
 
 const NEW_FILE_MODE = 0o644;
 const UTF8 = new TextEncoder();
@@ -44,26 +43,13 @@ export function writeFileAtomic(abs: string, bytes: Uint8Array, mode: number): v
 	}
 }
 
-function errorCode(error: unknown): unknown {
-	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-}
-
 function lstatOrNull(abs: string): Stats | null {
 	try {
 		return lstatSync(abs);
 	} catch (error) {
-		if (errorCode(error) === "ENOENT") return null;
-		throw error;
-	}
-}
-
-function writeTarget(workspaceId: string, path: string): string {
-	const abs = resolveWorktreeFile(workspaceId, path);
-	if (!lstatOrNull(abs)?.isSymbolicLink()) return abs;
-	try {
-		return realpathSync(abs);
-	} catch (error) {
-		if (errorCode(error) === "ENOENT") throw new Error(`${path} is a dangling symbolic link`);
+		const code =
+			typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+		if (code === "ENOENT") return null;
 		throw error;
 	}
 }
@@ -76,7 +62,7 @@ function currentFile(abs: string, path: string): { bytes: Uint8Array; mode: numb
 }
 
 export function writeFile(params: WriteFileParams): FileWriteResult {
-	const abs = writeTarget(params.workspaceId, params.path);
+	const abs = resolveWorktreeWriteTarget(params.workspaceId, params.path);
 	const current = currentFile(abs, params.path);
 	const currentHash = current === null ? null : hashBytes(current.bytes);
 	if (currentHash !== params.expectHash) return { ok: false, reason: "stale", currentHash };

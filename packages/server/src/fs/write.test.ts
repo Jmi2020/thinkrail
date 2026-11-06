@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
@@ -8,6 +9,7 @@ import {
 	readdirSync,
 	readFileSync,
 	readlinkSync,
+	realpathSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -16,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashBytes } from "./content";
+import { readFile, resolveWorktreeWriteTarget } from "./files";
 import { writeFile } from "./write";
 
 let dataDir: string;
@@ -182,6 +185,39 @@ posixTest("writeFile refuses a symlink that escapes the worktree, reaches .git, 
 	expect(readFileSync(outside, "utf8")).toBe("outside\n");
 	expect(readFileSync(join(root, ".git", "config"), "utf8")).toBe("[core]\n");
 	expect(existsSync(join(root, "missing.ts"))).toBe(false);
+});
+
+posixTest("the write target is the real path the resolver validated, re-resolved per save", () => {
+	const outside = join(dataDir, "outside.txt");
+	writeFileSync(outside, "export const a = 1;\n");
+	symlinkSync(join("src", "a.ts"), join(root, "link.ts"));
+	expect(resolveWorktreeWriteTarget("w1", "link.ts")).toBe(realpathSync(join(root, "src", "a.ts")));
+	expect(resolveWorktreeWriteTarget("w1", "src/a.ts")).toBe(join(root, "src", "a.ts"));
+
+	const { meta } = readFile("w1", "link.ts");
+	rmSync(join(root, "link.ts"));
+	symlinkSync(outside, join(root, "link.ts"));
+
+	expect(() =>
+		writeFile({ workspaceId: "w1", path: "link.ts", content: "x", expectHash: meta.hash }),
+	).toThrow("escapes");
+	expect(readFileSync(outside, "utf8")).toBe("export const a = 1;\n");
+	expect(readFileSync(join(root, "src", "a.ts"), "utf8")).toBe("export const a = 1;\n");
+});
+
+posixTest("writeFile refuses a symlink to a directory or a FIFO without reading it", () => {
+	symlinkSync("src", join(root, "dir-link"));
+	expect(() =>
+		writeFile({ workspaceId: "w1", path: "dir-link", content: "x", expectHash: null }),
+	).toThrow("not a regular file");
+
+	const fifo = join(root, "pipe");
+	if (spawnSync("mkfifo", [fifo]).status !== 0) return;
+	symlinkSync("pipe", join(root, "pipe-link"));
+	expect(() =>
+		writeFile({ workspaceId: "w1", path: "pipe-link", content: "x", expectHash: null }),
+	).toThrow("not a regular file");
+	expect(lstatSync(fifo).isFIFO()).toBe(true);
 });
 
 test("writeFile keeps a leading UTF-8 BOM the editor's text did not carry", () => {

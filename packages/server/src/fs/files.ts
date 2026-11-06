@@ -10,6 +10,7 @@ import {
 	readlinkSync,
 	readSync,
 	realpathSync,
+	type Stats,
 	statSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -45,6 +46,17 @@ function isGitAliasPath(realRoot: string, real: string): boolean {
 		return isGitMetadataPath(realpathSync.native(realRoot), realpathSync.native(real));
 	} catch {
 		return false;
+	}
+}
+
+function errorCode(error: unknown): unknown {
+	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+}
+
+function assertRealContained(realRoot: string, real: string): void {
+	if (!isContained(realRoot, real)) throw new Error("Path escapes the worktree");
+	if (isGitMetadataPath(realRoot, real) || isGitAliasPath(realRoot, real)) {
+		throw new Error("The .git directory is not readable");
 	}
 }
 
@@ -88,8 +100,7 @@ function containedRealPath(realRoot: string, abs: string): string {
 		try {
 			real = realpathSync(cursor);
 		} catch (error) {
-			const code =
-				typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+			const code = errorCode(error);
 			if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
 			const parent = dirname(cursor);
 			if (parent === cursor) throw error;
@@ -97,10 +108,7 @@ function containedRealPath(realRoot: string, abs: string): string {
 			cursor = parent;
 			continue;
 		}
-		if (!isContained(realRoot, real)) throw new Error("Path escapes the worktree");
-		if (isGitMetadataPath(realRoot, real) || isGitAliasPath(realRoot, real)) {
-			throw new Error("The .git directory is not readable");
-		}
+		assertRealContained(realRoot, real);
 		return join(real, ...missing);
 	}
 }
@@ -235,4 +243,25 @@ export function resolveWorktreeEntry(
 ): { abs: string; parent: string } {
 	const { abs, real } = resolveInWorktree(workspaceId, path, false);
 	return { abs, parent: real };
+}
+
+export function resolveWorktreeWriteTarget(workspaceId: string, path: string): string {
+	const { root, abs } = resolveInWorktree(workspaceId, path, false);
+	let leaf: Stats;
+	try {
+		leaf = lstatSync(abs);
+	} catch (error) {
+		if (errorCode(error) === "ENOENT") return abs;
+		throw error;
+	}
+	if (!leaf.isSymbolicLink()) return abs;
+	let real: string;
+	try {
+		real = realpathSync(abs);
+	} catch (error) {
+		if (errorCode(error) === "ENOENT") throw new Error(`${path} is a dangling symbolic link`);
+		throw error;
+	}
+	assertRealContained(realpathSync(root), real);
+	return real;
 }

@@ -64,10 +64,14 @@ classification every content read in the host shares. Agent and review writes ar
   its folder's `.git` names (same `dev`/`ino`), so a `.git` that is itself a link cannot be renamed or
   trashed through an alias either. A leaf that cannot be resolved (it does not exist yet) is not an alias.
   **`writeFile({ workspaceId, path, content, expectHash })`** is the editor's save
-  (`fs.writeFile`): containment exactly as `readFile` resolves it (the leaf is followed), so a symlinked
-  file the editor opened — `CLAUDE.md -> AGENTS.md` — saves **through to its target** when the fully
-  resolved target is a regular file inside the worktree and outside `.git`; the link itself stays a link,
-  because the atomic rename replaces the target, not the link. An escaping chain, a target under `.git`, a
+  (`fs.writeFile`): containment follows the leaf as `readFile` does, so a symlinked file the editor opened
+  — `CLAUDE.md -> AGENTS.md` — saves **through to its target** when the fully resolved target is a regular
+  file inside the worktree and outside `.git`; the link itself stays a link, because the atomic rename
+  replaces the target, not the link. The target is resolved **once**: the module-internal
+  `resolveWorktreeWriteTarget` validates the lexical path and its parent, and for a symlinked leaf checks
+  containment and `.git` on the very `realpath` it returns, so a link retargeted between a check and a second
+  resolution cannot redirect the save; the write then `lstat`s that exact path (no follow) and requires a
+  regular file before reading it. An escaping chain, a target under `.git`, a
   dangling link (nothing to write through to — the save would otherwise invent the target) and any
   non-regular target (a directory) are refused as errors. Then one **synchronous** read → sha-256 → compare
   → write pass over the target, so the compare-and-swap, the mode and the BOM below are the target's. `expectHash` is the hash of the bytes the edit
@@ -193,7 +197,8 @@ classification every content read in the host shares. Agent and review writes ar
   write that does not go through a host request — the in-process agent's own file tools, whose async I/O
   runs on the libuv threadpool, or another process such as the user's own editor — can still land between
   the read and the rename; that window is microseconds wide, the same one every editor has, and is not
-  closed here.
+  closed here. Hazard: a directory component swapped for a symlink after resolution still redirects the
+  temp file and rename — the residual race every `fs`/`changes` write shares.
 - **Extension never beats the bytes.** A `.md` file whose content is a PNG reports `image/png`; the
   filename is consulted only when the bytes say nothing, so a mislabelled resource cannot talk a
   renderer into parsing it as text.
