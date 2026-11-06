@@ -19,6 +19,7 @@ export type {
 	ResourceContent,
 	ResourceDescriptor,
 	ResourceDiffProps,
+	ResourceDrop,
 	ResourceEditing,
 	ResourceEnvironment,
 	ResourceIntent,

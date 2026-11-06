@@ -65,8 +65,14 @@ export interface ResourceReveal {
 	tick: number;
 }
 
+export interface ResourceDrop {
+	accepts(types: readonly string[]): boolean;
+	text(dataTransfer: DataTransfer): string | null;
+}
+
 export interface ResourceEditing {
 	session: string;
+	drop?: ResourceDrop;
 	dirty: boolean;
 	onDirtyChange(dirty: boolean): void;
 	onSave(text: string): void;

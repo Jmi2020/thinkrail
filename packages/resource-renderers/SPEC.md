@@ -152,6 +152,12 @@ package — reports through the same model listener, so an in-package insert nee
 the tab dirty. `content` always stays the **saved** text, so rendered views next to a source view show what
 is on disk.
 
+`ResourceEditing.drop` (optional: `accepts(types)`, `text(dataTransfer)`) lets a host offer text for a drag
+dropped on the editable Monaco view. The package stays app-agnostic: it only asks the host for the text,
+inserts it at the drop point (`getTargetAtClientPoint` → `executeEdits`, so the tab turns dirty through the
+normal model listener and undo works), and moves the caret after it. Without `editing` (read-only, binary,
+LFS, phone) the view takes no drop.
+
 Renderer implementations are never exported; they stay behind each registration's dynamic
 `loadView`/`loadDiff`, and the large-diff estimate, the notice and the lazy diff mount stay behind
 `GuardedRendererDiff`. The barrel's eager weight is registration metadata plus those pane-side pieces, which

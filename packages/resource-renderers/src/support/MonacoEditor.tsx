@@ -15,7 +15,7 @@ import { type ResourceHost, useResourceHost, useResourcePreferences } from "../h
 import type { ResourceEditing, ResourceViewProps, SurfaceReview } from "../registry";
 import type { FileEditSession } from "./fileEditSession";
 import { MonacoReviewZones } from "./MonacoReviewZones";
-import { acquireEditSession, attachSaveAction } from "./monacoEditing";
+import { acquireEditSession, attachSaveAction, attachTextDrop } from "./monacoEditing";
 import { decorateEditorContextMenus } from "./monacoMenuIcons";
 import {
 	createFileEditor,
@@ -167,6 +167,7 @@ export default function MonacoEditor({
 			session: mount.session,
 			options: mount.options,
 		};
+		const stopDrop = attachTextDrop(codeEditor, container, () => latestRef.current.editing?.drop);
 		const menuIcons = decorateEditorContextMenus(codeEditor);
 		if (isEditorViewState(mount.viewState)) codeEditor.restoreViewState(mount.viewState);
 		const threads = mount.review ? attachReviewThreads(codeEditor, setReviewZones) : null;
@@ -198,6 +199,7 @@ export default function MonacoEditor({
 			textBlur.dispose();
 			const saved = codeEditor.saveViewState();
 			if (saved) latestRef.current.onViewState?.(saved);
+			stopDrop();
 			menuIcons.dispose();
 			commenting?.dispose();
 			threads?.dispose();

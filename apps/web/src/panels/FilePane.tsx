@@ -23,6 +23,7 @@ import { isPhoneViewport } from "../lib";
 import type { FileTab } from "../store";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { getTransport, supportsFileWrite } from "../transport";
+import { editorPathsText, hasPathDrag, readPathDrag } from "./dragPaths";
 import { FileConflictBanner } from "./FileConflictBanner";
 import { fileEditSessionKey } from "./fileEditSessions";
 import { OpenInBrowserButton, useOpensInBrowser } from "./OpenInBrowserButton";
@@ -101,6 +102,13 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	const editing: ResourceEditing | undefined = editable
 		? {
 				session: sessionKey,
+				drop: {
+					accepts: hasPathDrag,
+					text: (dataTransfer) => {
+						const items = readPathDrag(dataTransfer);
+						return items.length > 0 ? editorPathsText(items, tab.workspaceId) : null;
+					},
+				},
 				dirty: tab.edit !== undefined,
 				onDirtyChange: (dirty) => {
 					const conflicted = currentEdit(tab)?.conflict !== undefined;

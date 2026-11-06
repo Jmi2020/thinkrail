@@ -671,3 +671,31 @@ test("a save after the file was deleted offers Discard instead of Reload", async
 	await expect(page.getByTestId("confirm-dialog")).toHaveCount(0);
 	expect(existsSync(path)).toBe(false);
 });
+
+test("dropping a Files-tree row on an open file inserts its relative path at the drop point and dirties the tab", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	writeFileSync(join(workspace.worktreePath, "edit.ts"), "const first = 1;\nconst second = 2;\n");
+	writeFileSync(join(workspace.worktreePath, "dragged name.ts"), "export {};\n");
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: "edit.ts" }).dblclick();
+	const tab = page.getByTestId("editor-tab").filter({ hasText: "edit.ts" });
+	await expect(visibleEditor(page)).toContainText("const second");
+
+	const second = visibleEditor(page).locator(".view-line").filter({ hasText: "const second" });
+	const surface = visibleEditor(page).locator(".lines-content");
+	const box = await second.boundingBox();
+	const origin = await surface.boundingBox();
+	if (!box || !origin) throw new Error("no line box");
+	await page
+		.getByTestId("file-node")
+		.filter({ hasText: "dragged name.ts" })
+		.dragTo(surface, {
+			targetPosition: { x: 400, y: box.y - origin.y + box.height / 2 },
+		});
+
+	await expect(visibleEditor(page)).toContainText("const second = 2;dragged name.ts");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+});

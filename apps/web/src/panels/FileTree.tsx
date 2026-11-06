@@ -27,11 +27,12 @@ import {
 } from "@thinkrail/ui/folder-chains";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { TreeRow } from "@thinkrail/ui/tree-row";
-import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { statusLetter } from "../chat/planView";
 import { fileName, firstClickOnly } from "../lib";
 import {
 	selectFilesTreeView,
+	selectWorkspaceById,
 	selectWorkspaceIsRunning,
 	supportsArtifacts,
 	type TabIntent,
@@ -40,6 +41,7 @@ import {
 import { getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { type ChangeMarks, statusMarkClass } from "./changesModel";
+import { absolutePath, writePathDrag } from "./dragPaths";
 import { holdEditorWarm, useEditorWarm, warmOnHover } from "./editorWarm";
 import {
 	copyWorkspacePath,
@@ -290,6 +292,20 @@ function FileNodeRow({
 			reload();
 		}
 	}, [directory, revealTarget, onRevealed, reload]);
+	const dragPath = directory?.path ?? node.path;
+	const startDrag = (event: DragEvent) => {
+		const state = useAppStore.getState();
+		const root = selectWorkspaceById(state, workspaceId)?.worktreePath;
+		if (!root) return event.preventDefault();
+		writePathDrag(event.dataTransfer, [
+			{
+				workspaceId,
+				path: dragPath,
+				absPath: absolutePath(root, dragPath, state.hostPlatform),
+				isDir,
+			},
+		]);
+	};
 	const revealRow =
 		revealedFolder || (!isDir && revealPath === node.path)
 			? (row: HTMLButtonElement | null) => {
@@ -353,6 +369,7 @@ function FileNodeRow({
 								: firstClickOnly((event) => open("preview", treeOpenFocus(event)))
 						}
 						onDoubleClick={isDir ? undefined : () => open("keep")}
+						onDragStart={startDrag}
 						onWarm={
 							isDir || !warmFile
 								? undefined

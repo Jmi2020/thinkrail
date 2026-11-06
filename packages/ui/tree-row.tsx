@@ -7,7 +7,7 @@ import {
 	RiFolderFill,
 	RiFolderLine,
 } from "@remixicon/react";
-import type { ComponentPropsWithoutRef, MouseEvent, ReactNode, Ref } from "react";
+import type { ComponentPropsWithoutRef, DragEvent, MouseEvent, ReactNode, Ref } from "react";
 import { useTreeItem } from "./tree-item";
 
 type MenuTriggerHandlers = Pick<
@@ -41,6 +41,7 @@ export function TreeRow({
 	onPointerMove,
 	onPointerCancel,
 	onPointerUp,
+	onDragStart,
 	onWarm,
 }: MenuTriggerHandlers & {
 	ref?: Ref<HTMLButtonElement> | undefined;
@@ -63,6 +64,7 @@ export function TreeRow({
 	onClick?: ((event: MouseEvent) => void) | undefined;
 	onDoubleClick?: (() => void) | undefined;
 	onContextMenu?: ((event: MouseEvent) => void) | undefined;
+	onDragStart?: ((event: DragEvent) => void) | undefined;
 	onWarm?: ((trigger: "hover" | "focus") => void) | undefined;
 }) {
 	const Chevron = expanded ? ChevronDown : ChevronRight;
@@ -97,6 +99,8 @@ export function TreeRow({
 			onPointerMove={onPointerMove}
 			onPointerCancel={onPointerCancel}
 			onPointerUp={onPointerUp}
+			draggable={onDragStart ? true : undefined}
+			onDragStart={onDragStart}
 			onPointerEnter={onWarm && (() => onWarm("hover"))}
 			onFocus={onWarm && (() => onWarm("focus"))}
 			className={`flex h-panel-row w-full min-w-0 items-center gap-4 rounded-sm px-4 text-left tr-text-ui ${tone} focus-visible:focus-ring-inset ${

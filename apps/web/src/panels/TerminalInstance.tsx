@@ -9,7 +9,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebFontsAddon } from "@xterm/addon-web-fonts";
 import { type ITheme, Terminal as XTerm } from "@xterm/xterm";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import "@xterm/xterm/css/xterm.css";
 import { i18n, useT } from "@thinkrail/locales/react";
@@ -20,6 +20,7 @@ import { type QuietScrollEdges, QuietScrollFrame } from "@/components/QuietScrol
 import { copyText, cssColorToHex, hasPlatformModifier, platformFamily } from "@/lib";
 import { SettingsSection, toast, useAppStore } from "../store";
 import { errorText, getTransport, wsErrorCode } from "../transport";
+import { hasPathDrag, quotePathsForTerminal, readPathDrag } from "./dragPaths";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
 import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
@@ -487,6 +488,34 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		return () => cancelAnimationFrame(frame);
 	}, []);
 
+	const hostPlatform = useAppStore((s) => s.hostPlatform);
+	const pastePaths = useEffectEvent((absPaths: readonly string[]) => {
+		const term = termRef.current;
+		if (!term || absPaths.length === 0) return;
+		term.paste(quotePathsForTerminal(absPaths, hostPlatform));
+		term.focus();
+	});
+	useEffect(() => {
+		const root = rootRef.current;
+		if (!root) return;
+		const onDragOver = (event: DragEvent) => {
+			if (!event.dataTransfer || !hasPathDrag(event.dataTransfer.types)) return;
+			event.preventDefault();
+			event.dataTransfer.dropEffect = "copy";
+		};
+		const onDrop = (event: DragEvent) => {
+			const items = event.dataTransfer ? readPathDrag(event.dataTransfer) : [];
+			if (items.length === 0) return;
+			event.preventDefault();
+			pastePaths(items.map((item) => item.absPath));
+		};
+		root.addEventListener("dragover", onDragOver);
+		root.addEventListener("drop", onDrop);
+		return () => {
+			root.removeEventListener("dragover", onDragOver);
+			root.removeEventListener("drop", onDrop);
+		};
+	}, []);
 	const retry = useCallback(() => reattachRef.current?.(), []);
 	const openTerminalSettings = useCallback(
 		() => useAppStore.getState().openSettings(SettingsSection.Terminal),

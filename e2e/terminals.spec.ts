@@ -11,6 +11,7 @@ import {
 	openTerminal,
 	pseudoBackgroundColor,
 	revealFirstProjectWorkspaces,
+	revealWorkbenchTool,
 	runInTerminal,
 	visibleTerminal,
 	visibleTerminalScreen,
@@ -1329,4 +1330,23 @@ test("Mod+click reveals a printed folder in Files, again after a collapse, a com
 	await modClick(page, compact);
 	await expect(fileTreeRow(page, "dir", "media/fonts")).toHaveAttribute("aria-expanded", "true");
 	await expect(fileTreeRow(page, "file", "mono.woff2")).toBeVisible();
+});
+
+test("dropping a Files-tree row on the terminal types its quoted absolute path", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	writeFileSync(join(workspace.worktreePath, "it's here.txt"), "x\n");
+	await waitTerminalReady(page);
+	await revealWorkbenchTool(page, "files");
+	const row = page.getByTestId("file-node").filter({ hasText: "it's here.txt" });
+	await expect(row).toBeVisible();
+
+	await row.dragTo(visibleTerminal(page));
+
+	await expect(visibleTerminalScreen(page)).toContainText(
+		`'${workspace.worktreePath}/it'\\''s here.txt'`,
+	);
+	await expect(visibleTerminal(page).locator(".xterm-helper-textarea")).toBeFocused();
 });
