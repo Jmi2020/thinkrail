@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
 import { asciiPdf, lfsPointer } from "./fixtures/repo";
 
@@ -427,6 +427,11 @@ test("closing a dirty file tab asks before discarding the draft", async ({ page 
 	await page.getByTestId("file-close-discard").click();
 	await expect(tab).toHaveCount(0);
 	expect(readFileSync(path, "utf8")).toBe("export const value = 1;\n");
+
+	await page.getByTestId("file-node").filter({ hasText: "edit.ts" }).dblclick();
+	await expect(visibleEditor(page)).toContainText("export const value = 1;");
+	await expect(visibleEditor(page)).not.toContainText("// draft");
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
 });
 
 test("an on-disk change under a draft raises the conflict banner; Reload takes the disk", async ({
@@ -465,4 +470,66 @@ test("Overwrite writes the draft over a disk change that refused the save", asyn
 	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
 	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // mine\n");
 	await expect(visibleEditor(page)).toContainText("export const value = 1; // mine");
+});
+
+test("a reconnect keeps a dirty tab's draft on screen, and the next edit and save keep it", async ({
+	page,
+}) => {
+	let socket: WebSocketRoute | undefined;
+	let offline = false;
+	await page.routeWebSocket(/\/ws(\?|$)/, async (ws) => {
+		if (offline) return ws.close();
+		socket = ws;
+		ws.connectToServer();
+	});
+	const { path, tab } = await openEditableFile(page, "export const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // before");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+
+	offline = true;
+	await socket?.close();
+	const status = page.getByTestId("connection-status");
+	await expect(status).toHaveAttribute("data-status", "disconnected");
+	offline = false;
+	await expect(status).toHaveAttribute("data-status", "connected", { timeout: 15_000 });
+
+	await expect(visibleEditor(page)).toContainText("export const value = 1; // before");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+	await typeAtLineEnd(page, "export const value = 1; // before", " after");
+	await pressEditorShortcut(page, "s");
+	await expect(page.getByTestId("toast").filter({ hasText: "Saved edit.ts" })).toBeVisible();
+	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // before after\n");
+});
+
+test("saving a file that starts with a UTF-8 BOM keeps the BOM and the undo history", async ({
+	page,
+}) => {
+	const { path, tab } = await openEditableFile(page, "\uFEFFexport const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // bom");
+	await pressEditorShortcut(page, "s");
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	const written = readFileSync(path);
+	expect([...written.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+	expect(written.subarray(3).toString("utf8")).toBe("export const value = 1; // bom\n");
+
+	await pressEditorShortcut(page, "z");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+	await expect(visibleEditor(page)).not.toContainText("// bom");
+});
+
+test("a dirty source view refuses new review comments until it is saved", async ({ page }) => {
+	const { tab } = await openEditableFile(page, "export const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // draft");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+
+	await visibleEditor(page).getByText("value", { exact: true }).dblclick();
+	const addComment = page.getByTestId("review-add-icon");
+	await expect(addComment).toBeVisible();
+	await expect(addComment).toHaveAttribute("aria-disabled", "true");
+
+	await pressEditorShortcut(page, "s");
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	await expect(addComment).toHaveAttribute("aria-disabled", "false");
+	await addComment.click();
+	await expect(page.getByTestId("review-composer")).toBeVisible();
 });

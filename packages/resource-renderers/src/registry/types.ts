@@ -66,8 +66,9 @@ export interface ResourceReveal {
 }
 
 export interface ResourceEditing {
-	draft?: string;
-	onDraft(draft: string | null): void;
+	session: string;
+	dirty: boolean;
+	onDirtyChange(dirty: boolean): void;
 	onSave(text: string): void;
 }
 

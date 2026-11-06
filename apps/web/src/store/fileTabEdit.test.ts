@@ -29,67 +29,65 @@ function fileTab(): FileTab {
 	return tab;
 }
 
-test("the first draft keeps a preview tab without navigating, later drafts only write", () => {
-	const { setFileTabDraft } = useAppStore.getState();
-	setFileTabDraft("ws", "a", "base\nmore");
+test("turning dirty keeps a preview tab without navigating; repeating it writes nothing", () => {
+	const { setFileTabDirty } = useAppStore.getState();
+	setFileTabDirty("ws", "a", true);
 
-	expect(fileTab().edit).toEqual({ draft: "base\nmore" });
+	expect(fileTab().edit).toEqual({});
 	expect(useAppStore.getState().previewTabByWorkspace.ws).toBeUndefined();
 	expect(useAppStore.getState().layoutIntents).toMatchObject([
 		{ kind: "select", tabId: "a", keep: true, focus: false, countNavigation: false },
 	]);
-
-	setFileTabDraft("ws", "a", "base\nmore!");
-	expect(fileTab().edit).toEqual({ draft: "base\nmore!" });
-	expect(useAppStore.getState().layoutIntents).toHaveLength(1);
 	expect(selectDirtyFileTabIdentities(useAppStore.getState(), "ws")).toHaveLength(1);
 
-	setFileTabDraft("ws", "a", null);
+	const tabs = useAppStore.getState().tabsByWorkspace;
+	setFileTabDirty("ws", "a", true);
+	expect(useAppStore.getState().tabsByWorkspace).toBe(tabs);
+	expect(useAppStore.getState().layoutIntents).toHaveLength(1);
+
+	setFileTabDirty("ws", "a", false);
 	expect(fileTab().edit).toBeUndefined();
 	expect(selectDirtyFileTabIdentities(useAppStore.getState(), "ws")).toEqual([]);
 });
 
-test("a fresh read replaces a clean tab but only flags a conflict under a draft", () => {
-	const { updateFileTabContent, setFileTabDraft } = useAppStore.getState();
+test("a fresh read replaces a clean tab but only flags a conflict on a dirty one", () => {
+	const { updateFileTabContent, setFileTabDirty } = useAppStore.getState();
 	const agent: ResourceMeta = { hash: "agent", byteLength: 6, text: true };
 
 	updateFileTabContent("ws", "a", "agent\n", agent, 2);
 	expect(fileTab()).toMatchObject({ content: "agent\n", meta: agent, loadedTick: 2 });
 
-	setFileTabDraft("ws", "a", "mine\n");
-	updateFileTabContent("ws", "a", "agent\n", agent, 3);
-	expect(fileTab()).toMatchObject({ content: "agent\n", loadedTick: 3, edit: { draft: "mine\n" } });
-	expect(fileTab().edit?.conflict).toBeUndefined();
-
+	setFileTabDirty("ws", "a", true);
 	const later: ResourceMeta = { hash: "later", byteLength: 6, text: true };
-	updateFileTabContent("ws", "a", "later\n", later, 4);
+	updateFileTabContent("ws", "a", "later\n", later, 3);
 	expect(fileTab()).toMatchObject({
 		content: "agent\n",
 		meta: agent,
-		loadedTick: 4,
-		edit: { draft: "mine\n", conflict: { diskHash: "later" } },
+		loadedTick: 3,
+		edit: { conflict: { diskHash: "later" } },
 	});
+
+	updateFileTabContent("ws", "a", "agent\n", undefined, 4);
+	expect(fileTab()).toMatchObject({ loadedTick: 4, edit: { conflict: { diskHash: "later" } } });
+
+	updateFileTabContent("ws", "a", "agent\n", agent, 5);
+	expect(fileTab()).toMatchObject({ content: "agent\n", loadedTick: 5, edit: {} });
+	expect(fileTab().edit?.conflict).toBeUndefined();
 });
 
-test("a save clears the draft it wrote and keeps one typed while it was in flight", () => {
-	const { setFileTabDraft, setFileTabConflict, markFileTabSaved } = useAppStore.getState();
+test("a save moves the base and drops the conflict but leaves dirtiness to the editor", () => {
+	const { setFileTabDirty, setFileTabConflict, markFileTabSaved } = useAppStore.getState();
 	const saved: ResourceMeta = { hash: "saved", byteLength: 6, text: true };
 
-	setFileTabDraft("ws", "a", "saved\n");
+	setFileTabDirty("ws", "a", true);
 	setFileTabConflict("ws", "a", null);
 	expect(fileTab().edit?.conflict).toEqual({ diskHash: null });
 	markFileTabSaved("ws", "a", "saved\n", saved);
-	expect(fileTab()).toMatchObject({ content: "saved\n", meta: saved });
-	expect(fileTab().edit).toBeUndefined();
-
-	setFileTabDraft("ws", "a", "saved\nand more\n");
-	setFileTabConflict("ws", "a", "other");
-	markFileTabSaved("ws", "a", "saved\nand\n", { ...saved, hash: "mid" });
-	expect(fileTab()).toMatchObject({ content: "saved\nand\n", meta: { hash: "mid" } });
-	expect(fileTab().edit).toEqual({ draft: "saved\nand more\n" });
+	expect(fileTab()).toMatchObject({ content: "saved\n", meta: saved, edit: {} });
+	expect(fileTab().edit?.conflict).toBeUndefined();
 });
 
-test("a conflict needs a draft to attach to", () => {
+test("a conflict needs a dirty tab to attach to", () => {
 	useAppStore.getState().setFileTabConflict("ws", "a", "other");
 	expect(fileTab().edit).toBeUndefined();
 });

@@ -160,13 +160,25 @@ function createFileModel(input: FileModelInput) {
 	return monaco.editor.createModel(input.text, languageForPath(input.path), fileModelUri(input));
 }
 
+let sessionModels = 0;
+
+export function createSessionModel(path: string, text: string) {
+	sessionModels += 1;
+	return monaco.editor.createModel(
+		text,
+		languageForPath(path),
+		monaco.Uri.parse(`edit-${sessionModels}/${path}`),
+	);
+}
+
 export function createFileEditor(
 	container: HTMLElement,
 	{ options, ...model }: FileModelInput & { options: editor.IStandaloneEditorConstructionOptions },
+	existing?: editor.ITextModel,
 ) {
 	return monaco.editor.create(container, {
 		...options,
-		model: createFileModel(model),
+		model: existing ?? createFileModel(model),
 		theme: EDITOR_THEME,
 	});
 }

@@ -1,9 +1,15 @@
 import { t } from "@thinkrail/locales/react";
-import { tupleKey } from "../lib";
+import { editingSession } from "@thinkrail/resource-renderers";
 import { type FileTab, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
+import { fileEditSessionKey } from "./fileEditSessions";
 
-const saving = new Set<string>();
+interface SaveRequest {
+	text?: string;
+	expectHash?: string | null;
+}
+
+const saving = new Map<string, SaveRequest | null>();
 
 function currentFileTab(workspaceId: string, id: string): FileTab | undefined {
 	const tab = useAppStore
@@ -15,22 +21,31 @@ function currentFileTab(workspaceId: string, id: string): FileTab | undefined {
 export async function saveFileTab(
 	workspaceId: string,
 	id: string,
-	expectHash?: string | null,
+	request: SaveRequest = {},
 ): Promise<void> {
+	const key = fileEditSessionKey(workspaceId, id);
+	if (saving.has(key)) {
+		saving.set(key, {
+			...(request.expectHash === undefined ? {} : { expectHash: request.expectHash }),
+		});
+		return;
+	}
 	const tab = currentFileTab(workspaceId, id);
-	const key = tupleKey("save", workspaceId, id);
-	if (!tab?.edit || !tab.meta || saving.has(key)) return;
-	saving.add(key);
-	const content = tab.edit.draft;
+	const session = editingSession(key);
+	const content = request.text ?? session?.text();
+	if (!tab?.edit || !tab.meta || content === undefined) return;
+	saving.set(key, null);
 	try {
 		const result = await getTransport().request("fs.writeFile", {
 			workspaceId,
 			path: tab.path,
 			content,
-			expectHash: expectHash === undefined ? tab.meta.hash : expectHash,
+			expectHash: request.expectHash === undefined ? tab.meta.hash : request.expectHash,
 		});
 		if (result.ok) {
 			useAppStore.getState().markFileTabSaved(workspaceId, id, content, result.meta);
+			if (session) session.syncSaved(content);
+			else useAppStore.getState().setFileTabDirty(workspaceId, id, false);
 			toast.success(t("panels.filePane.saved", { name: tab.name }));
 		} else {
 			useAppStore.getState().setFileTabConflict(workspaceId, id, result.currentHash);
@@ -38,6 +53,8 @@ export async function saveFileTab(
 	} catch (error) {
 		toast.error(errorText(error), t("panels.filePane.saveFailed", { name: tab.name }));
 	} finally {
+		const queued = saving.get(key);
 		saving.delete(key);
+		if (queued) void saveFileTab(workspaceId, id, queued);
 	}
 }

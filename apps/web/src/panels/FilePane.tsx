@@ -3,6 +3,8 @@ import type { ResourceMeta } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import {
 	describeResource,
+	editingSession,
+	LFS_POINTER_MIME,
 	PENDING_TEXT_META,
 	RendererToggles,
 	RendererView,
@@ -13,14 +15,16 @@ import {
 	useRendererSelection,
 } from "@thinkrail/resource-renderers";
 import { Button } from "@thinkrail/ui/button";
+import { hasPlatformModifier } from "@thinkrail/ui/keyboard";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { Toolbar } from "@thinkrail/ui/toolbar";
-import { Suspense, useMemo } from "react";
+import { Suspense, useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { isPhoneViewport } from "../lib";
 import type { FileTab } from "../store";
-import { selectWorkspaceById, useAppStore } from "../store";
+import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { getTransport, supportsFileWrite } from "../transport";
 import { FileConflictBanner } from "./FileConflictBanner";
+import { fileEditSessionKey } from "./fileEditSessions";
 import { OpenInBrowserButton, useOpensInBrowser } from "./OpenInBrowserButton";
 import { resourceBytesUrl, useResetViewStateOnImplementationChange } from "./resourcePane";
 import { reviewFlagFor } from "./reviewModel";
@@ -31,7 +35,9 @@ import { useFileReview } from "./useReviewCommenting";
 
 const loading = <LoadingRegion rows={12} className="h-full p-12" testId="file-pane-loading" />;
 
-const LFS_POINTER_MIME = "application/vnd.git-lfs";
+function canWriteFiles(protocolVersion: number | null): boolean {
+	return protocolVersion === null || supportsFileWrite(protocolVersion);
+}
 
 function isWritableText(meta: ResourceMeta | undefined): boolean {
 	return meta?.text === true && meta.hash !== null && meta.mime !== LFS_POINTER_MIME;
@@ -60,15 +66,24 @@ export function FilePane({ tab }: { tab: FileTab }) {
 		[reviewComments, tab.path],
 	);
 
+	const sessionKey = fileEditSessionKey(tab.workspaceId, tab.id);
+	const discardOnApply = useRef(false);
 	const { reload } = useLiveTabContent(tab, {
 		read: () =>
 			getTransport().request("fs.readFile", { workspaceId: tab.workspaceId, path: tab.path }),
-		applyFresh: ({ content, meta }, tick) =>
-			useAppStore.getState().updateFileTabContent(tab.workspaceId, tab.id, content, meta, tick),
+		applyFresh: ({ content, meta }, tick) => {
+			const store = useAppStore.getState();
+			if (discardOnApply.current) {
+				discardOnApply.current = false;
+				editingSession(sessionKey)?.revert(content);
+				store.setFileTabDirty(tab.workspaceId, tab.id, false);
+			}
+			store.updateFileTabContent(tab.workspaceId, tab.id, content, meta, tick);
+		},
 		keepCurrent: (tick) =>
 			useAppStore
 				.getState()
-				.updateFileTabContent(tab.workspaceId, tab.id, tab.content, tab.meta, tick),
+				.updateFileTabContent(tab.workspaceId, tab.id, tab.content, undefined, tick),
 	});
 
 	const resource = useMemo(
@@ -82,26 +97,53 @@ export function FilePane({ tab }: { tab: FileTab }) {
 		resourceBytesUrl(tab.workspaceId, tab.path),
 	);
 	const reviews = reviewable ? [review.worktree] : [];
-	const editable = !mobile && supportsFileWrite(protocolVersion) && isWritableText(tab.meta);
+	const editable = !mobile && canWriteFiles(protocolVersion) && isWritableText(tab.meta);
 	const editing: ResourceEditing | undefined = editable
 		? {
-				...(tab.edit ? { draft: tab.edit.draft } : {}),
-				onDraft: (draft) => {
+				session: sessionKey,
+				dirty: tab.edit !== undefined,
+				onDirtyChange: (dirty) => {
 					const conflicted = currentEdit(tab)?.conflict !== undefined;
-					useAppStore.getState().setFileTabDraft(tab.workspaceId, tab.id, draft);
-					if (draft === null && conflicted) reload();
+					useAppStore.getState().setFileTabDirty(tab.workspaceId, tab.id, dirty);
+					if (!dirty && conflicted) void reload();
 				},
-				onSave: () => void saveFileTab(tab.workspaceId, tab.id),
+				onSave: (text) => void saveFileTab(tab.workspaceId, tab.id, { text }),
 			}
 		: undefined;
 	const reloadFromDisk = () => {
-		useAppStore.getState().setFileTabDraft(tab.workspaceId, tab.id, null);
-		reload();
+		discardOnApply.current = true;
+		void reload().then((read) => {
+			if (read) return;
+			discardOnApply.current = false;
+			toast.error(t("panels.fileConflict.reloadFailed", { name: tab.name }));
+		});
 	};
 	const overwrite = () => {
 		const conflict = currentEdit(tab)?.conflict;
-		if (conflict) void saveFileTab(tab.workspaceId, tab.id, conflict.diskHash);
+		if (conflict) void saveFileTab(tab.workspaceId, tab.id, { expectHash: conflict.diskHash });
 	};
+	const paneRef = useRef<HTMLDivElement | null>(null);
+	const saveFromPane = useEffectEvent((event: KeyboardEvent) => {
+		if (
+			!editable ||
+			event.defaultPrevented ||
+			event.code !== "KeyS" ||
+			event.altKey ||
+			event.shiftKey ||
+			!hasPlatformModifier(event)
+		) {
+			return;
+		}
+		event.preventDefault();
+		void saveFileTab(tab.workspaceId, tab.id);
+	});
+	useEffect(() => {
+		const pane = paneRef.current;
+		if (!pane) return;
+		const onKeyDown = (event: KeyboardEvent) => saveFromPane(event);
+		pane.addEventListener("keydown", onKeyDown);
+		return () => pane.removeEventListener("keydown", onKeyDown);
+	}, []);
 	const opensInBrowser = useOpensInBrowser(tab.path);
 	const showToolbar = candidates.length >= 2 || fileHasDraft || opensInBrowser || editable;
 	const saveViewState = (state: unknown) => {
@@ -118,7 +160,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	};
 
 	return (
-		<div data-file-pane className="flex h-full min-h-0 flex-col">
+		<div ref={paneRef} data-file-pane className="flex h-full min-h-0 flex-col">
 			{showToolbar ? (
 				<Toolbar
 					data-testid="resource-view-toggle"
@@ -148,7 +190,11 @@ export function FilePane({ tab }: { tab: FileTab }) {
 				</Toolbar>
 			) : null}
 			{tab.edit?.conflict ? (
-				<FileConflictBanner onReload={reloadFromDisk} onOverwrite={overwrite} />
+				<FileConflictBanner
+					deleted={tab.edit.conflict.diskHash === null}
+					onReload={reloadFromDisk}
+					onOverwrite={overwrite}
+				/>
 			) : null}
 			<UnplacedReviewStrip
 				reviews={reviews}

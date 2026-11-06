@@ -47,9 +47,10 @@ export function useLiveTabContent<T>(
 		};
 	}, [reloadKey, sequencer]);
 
-	const reload = useCallback(() => {
-		if (mountedRef.current) reader.reload();
-	}, [reader]);
+	const reload = useCallback(
+		() => (mountedRef.current ? reader.reload() : Promise.resolve(true)),
+		[reader],
+	);
 
 	useEffect(() => {
 		mountedRef.current = true;
@@ -88,7 +89,7 @@ export function createTabReader<T>(deps: {
 }) {
 	const sequencer = createReadSequencer();
 	let inFlight: { path: string } | null = null;
-	const start = (started: number, manual: boolean) => {
+	const start = (started: number, manual: boolean): Promise<boolean> => {
 		const mine = { path: deps.tab().path };
 		inFlight = mine;
 		const isCurrent = sequencer.begin();
@@ -105,9 +106,15 @@ export function createTabReader<T>(deps: {
 			if (next.recheck) deps.recheck();
 		};
 		const { read, applyFresh, keepCurrent } = deps.ops();
-		void new Promise<T>((resolve) => resolve(read())).then(
-			(fresh) => settle(() => applyFresh(fresh, started)),
-			() => settle(manual ? null : () => keepCurrent(started)),
+		return new Promise<T>((resolve) => resolve(read())).then(
+			(fresh) => {
+				settle(() => applyFresh(fresh, started));
+				return true;
+			},
+			() => {
+				settle(manual ? null : () => keepCurrent(started));
+				return false;
+			},
 		);
 	};
 	return {
@@ -122,7 +129,7 @@ export function createTabReader<T>(deps: {
 				inFlightPath: inFlight?.path ?? null,
 			});
 			if (decision === "keep") deps.ops().keepCurrent(changeTick);
-			if (decision === "read") start(changeTick, false);
+			if (decision === "read") void start(changeTick, false);
 		},
 		reload: () => start(deps.latestTick(), true),
 	};

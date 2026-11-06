@@ -55,6 +55,7 @@ export { SOURCE_RENDERER_ID } from "./renderers/code";
 export { createAskAgentRequest } from "./renderers/code/changeBlocks";
 export { HtmlViewportSwitch } from "./renderers/html/ViewportSwitch";
 export type { HtmlViewport } from "./renderers/html/viewport";
+export { LFS_POINTER_MIME } from "./renderers/lfs";
 export {
 	type BundledRendererOptions,
 	registerBundledResourceRenderers,
@@ -62,6 +63,11 @@ export {
 export { ReviewDraftContext, type ReviewDraftPersistence } from "./renderers/reviewDraftState";
 export { REVIEW_SURFACE_COMMANDS, REVIEW_SURFACE_SCOPE } from "./support/cursorKeys";
 export { DiffWrapToggle } from "./support/DiffWrapToggle";
+export {
+	type EditingSession,
+	editingSession,
+	releaseEditingSession,
+} from "./support/editingSessions";
 export {
 	FramedResourcePreview,
 	type FramedResourcePreviewProps,

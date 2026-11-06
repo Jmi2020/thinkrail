@@ -2886,10 +2886,11 @@ own section. The kebab menu (`plan-menu`, a
   tick refetched. The re-point read takes the tick from the tab when it settles, so a tick landing mid-read
   does not cancel it. Panels are mounted only for the active workspace,
   so scoping is natural. A degraded host watcher pauses automatic invalidations until the next workspace
-  read re-establishes it. A file tab holding an unsaved draft never takes a fresh read in place:
-  `updateFileTabContent` advances its tick and, when the read's hash is not the draft's base, records the
-  conflict instead (see **Editable file tabs**) — replacing the content would silently clobber the user's
-  edits and undo history.
+  read re-establishes it. A dirty file tab never takes a fresh read in place: `updateFileTabContent`
+  advances its tick and, when the read's hash is not the draft's base, records the conflict instead (see
+  **Editable file tabs**) — replacing the content would silently clobber the user's edits and undo history.
+  `FilePane`'s `keepCurrent` passes no `meta`, so a tick that skipped the file only advances the tick and
+  cannot clear a conflict. `reload()` resolves `false` when its read fails, so a caller can tell the user.
 - **`useWorkspaceSpecs` owns the `spec.graph` read** (one fetcher, one definition of "this file is a spec"):
   the snapshot lands in the store (`specsByWorkspace`), not panel state, because the chat's turn divider
   needs the same answer to route its chips. It is called by **the workbench tool integration**, not by `SpecsPanel` — the
@@ -3507,27 +3508,44 @@ menu has closed, because a closing menu returns focus to its row; disabled
   behavior, not dispatch policy.
 - **Editable file tabs** (issue #370). `FilePane` passes the renderer's `editing` contract
   ([[module-resource-renderers]]) only when the file can be written back: the host advertises
-  `FILE_WRITE_PROTOCOL_VERSION` (`transport`'s `supportsFileWrite`), the read's `meta` is text and not a Git
-  LFS pointer, and the viewport is not phone-class (Pierre `File` is read-only). Only the Source (Monaco)
-  view edits; a Markdown/JSON/CSV/notebook/HTML rendering keeps showing the **saved** content, and Source
-  is one toggle away. The draft lives on the tab (`FileTab.edit`, see `store/SPEC.md`), never only in the
-  editor, because a tab body unmounts on every tab switch or renderer toggle.
-  - **Save** — Mod+S inside the editor or the toolbar's **Save** button (`file-save`, disabled while the
-    tab is clean; the toolbar shows for every editable file) both run **`saveFileTab(workspaceId, tabId,
-    expectHash?)`** (`saveFileTab.ts`): `fs.writeFile` with the draft and the tab's base hash (`meta.hash`);
-    `ok` → `markFileTabSaved` + a "Saved" success toast; `stale` → `setFileTabConflict(currentHash)`; any
-    other failure → an error toast with the draft kept. One save per tab is in flight at a time.
+  `FILE_WRITE_PROTOCOL_VERSION` (`transport`'s `supportsFileWrite`) — or the protocol is unknown because the
+  socket is reconnecting (`setStatus` clears `protocolVersion` until the next welcome), so a reconnect never
+  withdraws the contract from an open editor — the read's `meta` is text and not a Git LFS pointer
+  (`LFS_POINTER_MIME`), and the viewport is not phone-class (Pierre `File` is read-only). Only the Source
+  (Monaco) view edits; a Markdown/JSON/CSV/notebook/HTML rendering keeps showing the **saved** content, and
+  Source is one toggle away.
+  - **Sessions** — the contract's `session` key is `fileEditSessionKey(workspaceId, tabId)`
+    (`fileEditSessions.ts`). The draft is that session's retained Monaco model, so it and its undo history
+    survive tab switches, renderer toggles and workspace switches, and nothing is copied per keystroke; the
+    store holds only dirty/conflict state. `initFileEditSessionRelease()` (called once from `main.tsx`)
+    watches the tab cache and releases the session of every file tab that leaves it — a close, a preview
+    slot reuse, a workspace removal — so a closed tab's model is disposed and a reopened file starts from
+    disk.
+  - **Save** — Mod+S inside the editor, Mod+S anywhere else in the pane (a keydown listener on the pane, so
+    a focused toolbar button or banner never opens the browser's save-page dialog), and the toolbar's
+    **Save** button (`file-save`, disabled while the tab is clean; the toolbar shows for every editable
+    file) all run **`saveFileTab(workspaceId, tabId, { text?, expectHash? })`** (`saveFileTab.ts`):
+    `fs.writeFile` with the text the editor handed over (else the session's) and the tab's base hash
+    (`meta.hash`); `ok` → `markFileTabSaved`, the session's `syncSaved`, and a "Saved" success toast;
+    `stale` → `setFileTabConflict(currentHash)`; any other failure → an error toast with the draft kept. One
+    save per tab is in flight; a save or Overwrite requested meanwhile runs once after it settles, with the
+    latest text.
   - **Conflict** — `FileConflictBanner` (styled like `ProviderWarningBanner`, `file-conflict-banner`) shows
-    while `edit.conflict` is set: "Changed on disk since you started editing" with **Reload**
-    (`file-conflict-reload`: drop the draft and re-read through the pane's live reader) and **Overwrite**
-    (`file-conflict-overwrite`: `saveFileTab` with `expectHash = conflict.diskHash`, so a third writer in
-    between is still caught). A conflict is set by a refused save and by a live read whose hash differs from
-    the draft's base; a clean tab keeps updating in place exactly as before. Three-way merge is a
-    follow-up, not this step.
+    while `edit.conflict` is set: "Changed on disk since you started editing" ("Deleted on disk…" when the
+    disk hash is `null`) with **Reload** (`file-conflict-reload`: re-read through the pane's live reader;
+    only a read that succeeds reverts the session to it and clears the dirty state — a failed one keeps the
+    draft and says so in a toast) and **Overwrite** (`file-conflict-overwrite`: `saveFileTab` with
+    `expectHash = conflict.diskHash`, so a third writer in between is still caught). A conflict is set by a
+    refused save and by a live read whose hash differs from the draft's base, and undoing back to the saved
+    text while it shows re-reads the file; a clean tab keeps updating in place exactly as before. Three-way
+    merge is a follow-up, not this step.
   - **Close** — **`useFileTabClose()`** mirrors `useTerminalClose()`: the shell's `onRequestClose` hands it a
     file tab, a clean one closes at once, a dirty one opens a destructive `ConfirmDialog` ("Discard unsaved
     changes?", **Discard**, `file-close-discard`) and closes only on confirm, so the X, Delete, the tab menu
-    and Mod+W all ask through the one path. Quitting with unsaved tabs is not guarded (follow-up).
+    and Mod+W all ask through the one path. Removing or archiving a workspace, closing a project, quitting
+    and reloading the page do not ask (follow-ups).
+  - **Review** — the contract's `dirty` makes the Monaco view refuse new review comments with a "save the
+    file" hint, because anchors name lines on disk and a draft has moved them.
 - **Terminal renderer + font measurement.** `TerminalInstance` runs xterm's **default DOM renderer** on
   purpose — `addon-webgl` is *not* loaded, and loading it would be a regression (see `architecture.md`
   Decision #11: the DOM renderer is a prerequisite for touch, and `WebglAddon.dispose()` leaks its WebGL2

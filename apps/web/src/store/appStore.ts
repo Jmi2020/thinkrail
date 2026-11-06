@@ -167,7 +167,6 @@ import {
 export type ExtensionCatalogRead = ExtensionCatalogEntry[] | "loading" | "failed";
 
 export interface FileTabEdit {
-	draft: string;
 	conflict?: { diskHash: string | null };
 }
 export interface FileTab {
@@ -1599,7 +1598,7 @@ interface AppState {
 		meta: ResourceMeta | undefined,
 		tick: number,
 	) => void;
-	setFileTabDraft: (workspaceId: string, id: string, draft: string | null) => void;
+	setFileTabDirty: (workspaceId: string, id: string, dirty: boolean) => void;
 	markFileTabSaved: (workspaceId: string, id: string, content: string, meta: ResourceMeta) => void;
 	setFileTabConflict: (workspaceId: string, id: string, diskHash: string | null) => void;
 	updateDiffTabContent: (
@@ -4130,37 +4129,37 @@ export const useAppStore = create<AppState>((set, get) => ({
 								loadedTick: tick,
 							};
 						}
-						const diskHash = meta?.hash ?? null;
+						if (meta === undefined) return { ...tab, loadedTick: tick };
+						const diskHash = meta.hash;
 						const edit =
-							diskHash === (tab.meta?.hash ?? null) || tab.edit.conflict?.diskHash === diskHash
-								? tab.edit
-								: { ...tab.edit, conflict: { diskHash } };
+							diskHash === (tab.meta?.hash ?? null)
+								? tab.edit.conflict
+									? {}
+									: tab.edit
+								: tab.edit.conflict?.diskHash === diskHash
+									? tab.edit
+									: { conflict: { diskHash } };
 						return { ...tab, loadedTick: tick, edit };
 					}),
 		),
-	setFileTabDraft: (workspaceId, id, draft) =>
+	setFileTabDirty: (workspaceId, id, dirty) =>
 		set((s) => {
 			const tab = (s.tabsByWorkspace[workspaceId] ?? []).find(
 				(candidate): candidate is FileTab => candidate.id === id && candidate.kind === "file",
 			);
-			if (!tab || s.removedWorkspaceIds[workspaceId]) return {};
-			if (draft === null) {
-				if (!tab.edit) return {};
-				return patchFileTab(s, workspaceId, id, ({ edit: _dropped, ...clean }) => clean);
+			if (!tab || s.removedWorkspaceIds[workspaceId] || (tab.edit !== undefined) === dirty) {
+				return {};
 			}
-			if (tab.edit?.draft === draft) return {};
-			const patched = patchFileTab(s, workspaceId, id, (current) => ({
-				...current,
-				edit: { ...current.edit, draft },
-			}));
-			return tab.edit ? patched : { ...patched, ...keepEditedTab(s, workspaceId, tab) };
+			if (!dirty) return patchFileTab(s, workspaceId, id, ({ edit: _clean, ...clean }) => clean);
+			return {
+				...patchFileTab(s, workspaceId, id, (current) => ({ ...current, edit: {} })),
+				...keepEditedTab(s, workspaceId, tab),
+			};
 		}),
 	markFileTabSaved: (workspaceId, id, content, meta) =>
 		set((s) =>
 			patchFileTab(s, workspaceId, id, ({ edit, ...tab }) =>
-				edit && edit.draft !== content
-					? { ...tab, content, meta, edit: { draft: edit.draft } }
-					: { ...tab, content, meta },
+				edit ? { ...tab, content, meta, edit: {} } : { ...tab, content, meta },
 			),
 		),
 	setFileTabConflict: (workspaceId, id, diskHash) =>

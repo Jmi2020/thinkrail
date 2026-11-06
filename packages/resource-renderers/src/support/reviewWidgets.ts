@@ -8,6 +8,7 @@ import { commentLines } from "./commentLines";
 import { emitChangedZones } from "./reviewZoneEmit";
 
 const ICON_WIDGET_ID = "thinkrail.review.addIcon";
+const COMMENT_BLOCKED_CONTEXT = "thinkrailReviewCommentBlocked";
 const CARD_MAX_WIDTH = 832;
 const ICON_SVG = renderToStaticMarkup(createElement(MessageSquarePlus, { "aria-hidden": true }));
 
@@ -78,6 +79,7 @@ export interface ReviewCommentingLabels {
 
 export interface ReviewCommenting {
 	setLabels(labels: ReviewCommentingLabels): void;
+	setBlocked(hint: string | null): void;
 	dispose(): void;
 }
 
@@ -128,7 +130,10 @@ export function attachReviewCommenting(
 		iconNode.style.display = "none";
 		codeEditor.layoutContentWidget(iconWidget);
 	};
+	const blockedContext = codeEditor.createContextKey<boolean>(COMMENT_BLOCKED_CONTEXT, false);
+	let blocked = false;
 	const comment = () => {
+		if (blocked) return;
 		const selection = codeEditor.getSelection();
 		if (!selection) return;
 		hideIcon();
@@ -148,7 +153,7 @@ export function attachReviewCommenting(
 			codeEditor.addAction({
 				id: `thinkrail.review.commentSelection.${codeEditor.getId()}`,
 				label: next.selection,
-				precondition: "editorHasSelection",
+				precondition: `editorHasSelection && !${COMMENT_BLOCKED_CONTEXT}`,
 				contextMenuGroupId: "9_cutcopypaste",
 				contextMenuOrder: 2,
 				keybindings: [COMMENT_KEYBINDING],
@@ -157,7 +162,7 @@ export function attachReviewCommenting(
 			codeEditor.addAction({
 				id: `thinkrail.review.commentLine.${codeEditor.getId()}`,
 				label: next.line,
-				precondition: "!editorHasSelection",
+				precondition: `!editorHasSelection && !${COMMENT_BLOCKED_CONTEXT}`,
 				keybindings: [COMMENT_KEYBINDING],
 				run: comment,
 			}),
@@ -179,6 +184,13 @@ export function attachReviewCommenting(
 
 	return {
 		setLabels,
+		setBlocked: (hint) => {
+			blocked = hint !== null;
+			blockedContext.set(blocked);
+			iconButton.dataset.disabled = String(blocked);
+			iconButton.setAttribute("aria-disabled", String(blocked));
+			iconNode.title = hint ?? "";
+		},
 		dispose: () => {
 			selectionListener.dispose();
 			for (const action of actions) action.dispose();

@@ -32,7 +32,9 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   both present sides are) and `PENDING_TEXT_META` — plus `registerBundledResourceRenderers(options?)`
   (idempotent; the first call's options win). `BundledRendererOptions.interactiveHtml` lists the path globs
   whose HTML gets the Interactive candidate (below); the host passes them because only it knows where its
-  agents write mockups.
+  agents write mockups. It also exports `LFS_POINTER_MIME` (the media type the LFS renderer claims, so a host
+  never re-spells it), and the editing session registry `editingSession` / `releaseEditingSession` /
+  `EditingSession` (below).
   `diffRendererCapabilities` returns, from a path alone (before content loads), the capabilities of the
   diff renderer it would resolve to — inferring the text/binary split from the path's MIME so known image
   and PDF paths resolve to their layout-less renderers; MIME inference itself stays module-internal. A pane
@@ -134,14 +136,21 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   (`RememberedScrollArea`), so app and renderers keep one restore rule.
 
 **Editing is an optional view prop, not a host feature.** `ResourceViewProps.editing` (`ResourceEditing`:
-`draft?`, `onDraft(draft | null)`, `onSave(text)`) turns a view that can edit into an editor; a host that
-omits it gets the reader, and a view that cannot edit (every one except desktop `MonacoEditor` — rendered
-documents, the phone `PierreFile`, byte-only and LFS views) ignores it. The host owns where an unsaved draft
-lives and how it is written, because views unmount on every tab switch and renderer toggle: `draft` is the
-unsaved text the view opens with (absent = the saved `content` is current), the view reports every change
-through `onDraft` — the full text while it differs from the saved version, `null` once undo returns to it —
-and `onSave` receives the text on Mod+S. `content` always stays the **saved** text, so rendered views next
-to a source view show what is on disk, not the draft.
+`session`, `dirty`, `onDirtyChange(dirty)`, `onSave(text)`) turns a view that can edit into an editor; a host
+that omits it gets the reader, and a view that cannot edit (every one except desktop `MonacoEditor` —
+rendered documents, the phone `PierreFile`, byte-only and LFS views) ignores it. **The Monaco text model is
+the draft.** `session` is a host-chosen key: the first editable mount creates the model for it, every later
+mount with that key (a tab switch, a renderer toggle, a reconnect) reattaches the same model with its undo
+history, and only the host's **`releaseEditingSession(key)`** disposes it — a view unmount never does. The
+host therefore stores no draft text: it hears dirty *transitions* through `onDirtyChange`, mirrors them back
+as `dirty`, gets the text in `onSave(text)` on Mod+S, and reads it on demand through
+**`editingSession(key)`** (`text()`, `syncSaved(text)` after a write it made, `revert(text)` to drop the
+draft for what is on disk) — a Monaco-free registry, so the barrel stays light and a save or Reload works
+while the source view is unmounted. Text flows view → host only: the host never pushes text into a dirty
+model, and any edit to the model — typing, undo, or a programmatic `executeEdits` such as a drop inside this
+package — reports through the same model listener, so an in-package insert needs no extra contract to mark
+the tab dirty. `content` always stays the **saved** text, so rendered views next to a source view show what
+is on disk.
 
 Renderer implementations are never exported; they stay behind each registration's dynamic
 `loadView`/`loadDiff`, and the large-diff estimate, the notice and the lazy diff mount stay behind
@@ -894,17 +903,21 @@ content's own height.
   `esm/vs/...` paths. The editor core loads `coreCommands` itself. `codicon-modifiers.css` is not exported, so
   codicon spin animations (only hover loading icons here) stay static. The TS/JS/JSON/CSS/HTML
   language-service contributions and their workers are absent, so this viewer emits no language-service
-  diagnostics by construction. Each editor mount owns its model: the model id is a per-mount `useId` scope
+  diagnostics by construction. A read-only mount owns its model: the model id is a per-mount `useId` scope
   ahead of the path, so the same file on screen twice (a chat card and its full screen, a card and the
-  file's tab) never shares a model that one unmount disposes under the other.
+  file's tab) never shares a model that one unmount disposes under the other. An editable mount uses its
+  session's model (`edit-<n>/<path>`), which outlives the mount; Pierre tokenizes it like any other model,
+  because `watchModels` tracks every created model but the language probe's.
 - **`MonacoEditor` mounts Monaco itself.** Its container carries `data-focus-default`, the web shell's
   keyboard landing marker, so a region focus chord lands in the editor's input. A layout effect creates
   the editor and its model in the commit that mounts the view, with no loading state, then restores the view state and attaches review commenting
   (review attaches only at mount). Its layout cleanup saves the view state before it disposes the editor
-  and the model, in that order. A path change on a live editor swaps the model in place, and the language
+  and a read-only mount's model, in that order. A path change on a live editor swaps the model in place, and the language
   follows the path, because `RendererView` is keyed by implementation, not path. New text calls `setValue`
-  only when it differs from the text last applied **and the editor holds no draft**: a clean model's text is
-  the last applied text, so reading it back (`getValue()`) would only cost a full copy. The model and options
+  only when it differs from the text last applied; an editable mount hands new saved text to its session
+  instead, which replaces only a clean model. Once a session model is attached it stays attached: losing the
+  `editing` prop (an older host, a phone flip) only turns `readOnly` back on and never touches the model, so a
+  reconnect cannot wipe or desynchronize a draft. The model and options
   effects skip their first run, because the mount just created the editor with exactly those inputs. The
   editor lives in a layout effect, so a re-suspend inside the view's Suspense boundary disposes it (and any
   open review composer); nothing re-suspends there today, because each `RendererView` has its own boundary
@@ -912,20 +925,24 @@ content's own height.
   A review focus in the mount commit reveals its line with `ScrollType.Immediate`: a smooth reveal issued
   before the editor's first frame never lands (found by the far-off worktree comment e2e). A later focus on
   a live editor scrolls smoothly.
-- **Dirtiness is a model version, not a text comparison.** The editor remembers the model's
-  `getAlternativeVersionId()` at the saved text; a change is dirty exactly when the current alternative
-  version differs, so undo back to the saved state reports `onDraft(null)` and a keystroke costs no O(n)
-  compare. The comparison runs on the **model's** `onDidChangeContent`, never the editor's
-  `onDidChangeModelContent`: the editor relays an undo before the model restores its alternative version, so
-  an editor-level listener sees an undo to the saved text as one more edit and the dot never clears. A mount
-  (or a path's model swap) with a `draft` creates the model at the saved text and applies the draft as **one
-  undoable edit**, so undo still reaches the saved state after a tab switch. When the host clears the draft
-  (a save landed, Reload or a discard) the model is set to the saved text only if it is not already there —
-  a save the user did not type past keeps the undo history — and that version becomes the saved one. When
-  the saved text moves while a draft remains (the user typed during a save), no version equals the saved
-  text any more, so the tab stays dirty until the next save. Mod+S (`KeyMod.CtrlCmd`, Cmd on Apple) is an
-  editor command, so it saves only while that editor has focus and never opens the browser's save-page
-  dialog there.
+- **Dirtiness is a model version, not a text comparison.** The session (`fileEditSession.ts`, pure and
+  unit-tested over a fake model) remembers the model's `getAlternativeVersionId()` at the saved text; a change
+  is dirty exactly when the current alternative version differs, so undo back to the saved state reports
+  clean and a keystroke costs one integer compare — no text copy, no host write unless dirtiness flips. The
+  comparison runs on the **model's** `onDidChangeContent`, never the editor's `onDidChangeModelContent`: the
+  editor relays an undo before the model restores its alternative version, so an editor-level listener sees
+  an undo to the saved text as one more edit and the dot never clears. When the saved text moves
+  (`syncSaved`) a clean model is replaced; a dirty one that already equals it (a save the user did not type
+  past) becomes the saved version and keeps its undo history; any other dirty model stays as it is and stays
+  dirty until the next save, because no version equals the saved text any more. Only `revert` (Reload)
+  replaces a dirty model. Text crosses as `getValue(undefined, true)`, which keeps a leading BOM that Monaco
+  moves out of the buffer, so a BOM file round-trips and a save never looks like a change; line endings
+  follow Monaco's model, which normalizes a mixed-EOL file to its dominant EOL on save. Mod+S
+  (`KeyMod.CtrlCmd`, Cmd on Apple) is an editor-scoped action gated by an editable context key, so it saves
+  only while that editor has focus and leaves a read-only editor's browser default alone.
+- **A draft cannot be commented on.** Review anchors name lines of the file on disk, so while `editing.dirty`
+  the Monaco add-comment icon is disabled with a "save the file" hint and the comment action and its shortcut
+  are withdrawn. Rendered views keep commenting: they show the saved text, so their anchors stay right.
 - **Code surfaces re-theme from generic tokens, resiliently.** `monacoSetup` owns the sole `EDITOR_THEME`:
   `createFileEditor` applies it and the theme refresh defines it. The host's `code.editorTheme` resolves the
   Pierre color table chat uses, plus the complete editor/widget/menu/input colour map, to hex; Monaco defines

@@ -131,7 +131,7 @@ function liveTab() {
 test("a reload that settles while a tick waits is stamped at its start tick, so the tick still re-reads", async () => {
 	const { tab, reads, reader, flush, write } = liveTab();
 	write("v1");
-	reader.reload();
+	void reader.reload();
 	write("v2");
 	expect(reads.map((r) => r.snapshot)).toEqual(["v1", "v1"]);
 	reads[1]?.resolve();
@@ -146,7 +146,7 @@ test("a reload that settles while a tick waits is stamped at its start tick, so 
 
 test("a failed reload keeps the content and lets a waiting tick read", async () => {
 	const { tab, reads, reader, flush, write } = liveTab();
-	reader.reload();
+	void reader.reload();
 	write("v2");
 	reads[0]?.reject();
 	await flush();

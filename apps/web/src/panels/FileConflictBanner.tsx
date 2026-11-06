@@ -3,9 +3,11 @@ import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 
 export function FileConflictBanner({
+	deleted,
 	onReload,
 	onOverwrite,
 }: {
+	deleted: boolean;
 	onReload: () => void;
 	onOverwrite: () => void;
 }) {
@@ -18,7 +20,7 @@ export function FileConflictBanner({
 		>
 			<TriangleAlert className="size-14 shrink-0 text-feedback-warning" aria-hidden />
 			<span className="min-w-0 flex-1 tr-text-ui text-text-default">
-				{t("panels.fileConflict.message")}
+				{deleted ? t("panels.fileConflict.deleted") : t("panels.fileConflict.message")}
 			</span>
 			<Button
 				variant="outline"

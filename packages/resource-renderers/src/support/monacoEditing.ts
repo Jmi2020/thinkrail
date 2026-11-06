@@ -1,84 +1,52 @@
-import type { editor, IDisposable } from "monaco-editor/editor/editor.api.js";
+import type { editor } from "monaco-editor/editor/editor.api.js";
 import * as monaco from "monaco-editor/editor/editor.api.js";
-import type { ResourceEditing } from "../registry";
+import { holdEditingSession } from "./editingSessions";
+import { createFileEditSession, type FileEditSession } from "./fileEditSession";
+import { createSessionModel } from "./monacoSetup";
 
 const EDITABLE_CONTEXT = "thinkrailFileEditable";
 
-export interface FileEditingSession {
-	setEditable(editable: boolean): void;
-	restore(draft: string | undefined): void;
-	sync(text: string, appliedText: string, draft: string | undefined): void;
-	dispose(): void;
+interface HeldModel {
+	model: editor.ITextModel;
+	session: FileEditSession;
 }
 
-export function attachFileEditing(
+const models = new Map<string, HeldModel>();
+
+export function acquireEditSession(key: string, path: string, text: string): HeldModel {
+	const existing = models.get(key);
+	if (existing) return existing;
+	const model = createSessionModel(path, text);
+	const session = createFileEditSession(
+		{
+			text: () => model.getValue(undefined, true),
+			version: () => model.getAlternativeVersionId(),
+			replace: (next) => model.setValue(next),
+			onChange: (listener) => model.onDidChangeContent(listener),
+		},
+		text,
+	);
+	const held = { model, session };
+	models.set(key, held);
+	holdEditingSession(key, session, () => {
+		models.delete(key);
+		session.dispose();
+		model.dispose();
+	});
+	return held;
+}
+
+export function attachSaveAction(
 	codeEditor: editor.IStandaloneCodeEditor,
-	options: { editable: boolean; saveLabel: string; editing: () => ResourceEditing | undefined },
-): FileEditingSession {
+	options: { editable: boolean; label: string; save: () => void },
+): { setEditable(editable: boolean): void; dispose(): void } {
 	const editable = codeEditor.createContextKey(EDITABLE_CONTEXT, options.editable);
-	let savedVersion: number | null = null;
-	let reported: string | undefined;
-	let quiet = false;
-	const quietly = (change: () => void) => {
-		quiet = true;
-		try {
-			change();
-		} finally {
-			quiet = false;
-		}
-	};
-	let changes: IDisposable | null = null;
-	const watch = (model: editor.ITextModel) => {
-		changes?.dispose();
-		changes = model.onDidChangeContent(() => {
-			if (quiet) return;
-			reported = model.getAlternativeVersionId() === savedVersion ? undefined : model.getValue();
-			options.editing()?.onDraft(reported ?? null);
-		});
-	};
-	const save = codeEditor.addAction({
+	const action = codeEditor.addAction({
 		id: "thinkrail.saveFile",
-		label: options.saveLabel,
+		label: options.label,
 		keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
 		precondition: EDITABLE_CONTEXT,
-		run: (target) => {
-			const model = target.getModel();
-			if (model) options.editing()?.onSave(model.getValue());
-		},
+		run: options.save,
 	});
-	return {
-		setEditable: (value) => editable.set(value),
-		restore(draft) {
-			const model = codeEditor.getModel();
-			if (!model) return;
-			watch(model);
-			savedVersion = model.getAlternativeVersionId();
-			reported = draft;
-			if (draft === undefined) return;
-			quietly(() => {
-				model.pushEditOperations(
-					[],
-					[{ range: model.getFullModelRange(), text: draft }],
-					() => null,
-				);
-				model.pushStackElement();
-			});
-		},
-		sync(text, appliedText, draft) {
-			const model = codeEditor.getModel();
-			if (!model) return;
-			if (draft === undefined) {
-				const behind = reported === undefined ? text !== appliedText : model.getValue() !== text;
-				if (behind) quietly(() => model.setValue(text));
-				savedVersion = model.getAlternativeVersionId();
-			} else if (text !== appliedText) {
-				savedVersion = null;
-			}
-			reported = draft;
-		},
-		dispose() {
-			changes?.dispose();
-			save.dispose();
-		},
-	};
+	return { setEditable: (value) => editable.set(value), dispose: () => action.dispose() };
 }
