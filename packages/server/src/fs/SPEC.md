@@ -64,9 +64,13 @@ classification every content read in the host shares. Agent and review writes ar
   its folder's `.git` names (same `dev`/`ino`), so a `.git` that is itself a link cannot be renamed or
   trashed through an alias either. A leaf that cannot be resolved (it does not exist yet) is not an alias.
   **`writeFile({ workspaceId, path, content, expectHash })`** is the editor's save
-  (`fs.writeFile`): containment exactly as `changes` resolves it (`resolveWorktreeEntry`, then `lstat`, so
-  a symlink, directory or other non-regular leaf is refused rather than followed or replaced), then one
-  **synchronous** read → sha-256 → compare → write pass. `expectHash` is the hash of the bytes the edit
+  (`fs.writeFile`): containment exactly as `readFile` resolves it (the leaf is followed), so a symlinked
+  file the editor opened — `CLAUDE.md -> AGENTS.md` — saves **through to its target** when the fully
+  resolved target is a regular file inside the worktree and outside `.git`; the link itself stays a link,
+  because the atomic rename replaces the target, not the link. An escaping chain, a target under `.git`, a
+  dangling link (nothing to write through to — the save would otherwise invent the target) and any
+  non-regular target (a directory) are refused as errors. Then one **synchronous** read → sha-256 → compare
+  → write pass over the target, so the compare-and-swap, the mode and the BOM below are the target's. `expectHash` is the hash of the bytes the edit
   started from (`null` = the path is absent, so a save can recreate a file deleted under the editor).
   A mismatch writes nothing and **answers** `{ ok: false, reason: "stale", currentHash }` (`null` when the
   file is gone) instead of throwing: staleness is the expected outcome of the agent editing the same

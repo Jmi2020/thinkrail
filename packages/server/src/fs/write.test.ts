@@ -2,10 +2,12 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -134,19 +136,52 @@ posixTest("writeFile keeps the file's permission bits", () => {
 	expect(statSync(path).mode & 0o777).toBe(0o755);
 });
 
-posixTest("writeFile refuses a symlinked leaf instead of replacing or following it", () => {
-	const target = join(root, "src", "a.ts");
-	symlinkSync(target, join(root, "link.ts"));
+posixTest(
+	"writeFile writes through an in-worktree symlink to its target and keeps the link",
+	() => {
+		const target = join(root, "src", "a.ts");
+		chmodSync(target, 0o755);
+		symlinkSync(join("src", "a.ts"), join(root, "link.ts"));
 
-	expect(() =>
-		writeFile({
+		const result = writeFile({
 			workspaceId: "w1",
 			path: "link.ts",
-			content: "x",
+			content: "export const a = 2;\n",
 			expectHash: hashOf("export const a = 1;\n"),
-		}),
-	).toThrow("not a regular file");
-	expect(readFileSync(target, "utf8")).toBe("export const a = 1;\n");
+		});
+
+		expect(result).toMatchObject({ ok: true, meta: { hash: hashOf("export const a = 2;\n") } });
+		expect(readFileSync(target, "utf8")).toBe("export const a = 2;\n");
+		expect(lstatSync(join(root, "link.ts")).isSymbolicLink()).toBe(true);
+		expect(readlinkSync(join(root, "link.ts"))).toBe(join("src", "a.ts"));
+		expect(statSync(target).mode & 0o777).toBe(0o755);
+		expect(
+			writeFile({
+				workspaceId: "w1",
+				path: "link.ts",
+				content: "x",
+				expectHash: hashOf("export const a = 1;\n"),
+			}),
+		).toEqual({ ok: false, reason: "stale", currentHash: hashOf("export const a = 2;\n") });
+	},
+);
+
+posixTest("writeFile refuses a symlink that escapes the worktree, reaches .git, or dangles", () => {
+	const outside = join(dataDir, "outside.txt");
+	writeFileSync(outside, "outside\n");
+	symlinkSync(outside, join(root, "escape.ts"));
+	writeFileSync(join(root, ".git", "config"), "[core]\n");
+	symlinkSync(join(".git", "config"), join(root, "git-link"));
+	symlinkSync(join(root, "missing.ts"), join(root, "dangling.ts"));
+	const save = (path: string, expectHash: string | null) => () =>
+		writeFile({ workspaceId: "w1", path, content: "x", expectHash });
+
+	expect(save("escape.ts", hashOf("outside\n"))).toThrow("escapes");
+	expect(save("git-link", hashOf("[core]\n"))).toThrow(".git");
+	expect(save("dangling.ts", null)).toThrow("dangling");
+	expect(readFileSync(outside, "utf8")).toBe("outside\n");
+	expect(readFileSync(join(root, ".git", "config"), "utf8")).toBe("[core]\n");
+	expect(existsSync(join(root, "missing.ts"))).toBe(false);
 });
 
 test("writeFile keeps a leading UTF-8 BOM the editor's text did not carry", () => {
