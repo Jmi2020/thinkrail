@@ -133,6 +133,16 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   reader of a reported/saved offset; renderers use them, and so does the web app's Files panel
   (`RememberedScrollArea`), so app and renderers keep one restore rule.
 
+**Editing is an optional view prop, not a host feature.** `ResourceViewProps.editing` (`ResourceEditing`:
+`draft?`, `onDraft(draft | null)`, `onSave(text)`) turns a view that can edit into an editor; a host that
+omits it gets the reader, and a view that cannot edit (every one except desktop `MonacoEditor` — rendered
+documents, the phone `PierreFile`, byte-only and LFS views) ignores it. The host owns where an unsaved draft
+lives and how it is written, because views unmount on every tab switch and renderer toggle: `draft` is the
+unsaved text the view opens with (absent = the saved `content` is current), the view reports every change
+through `onDraft` — the full text while it differs from the saved version, `null` once undo returns to it —
+and `onSave` receives the text on Mod+S. `content` always stays the **saved** text, so rendered views next
+to a source view show what is on disk, not the draft.
+
 Renderer implementations are never exported; they stay behind each registration's dynamic
 `loadView`/`loadDiff`, and the large-diff estimate, the notice and the lazy diff mount stay behind
 `GuardedRendererDiff`. The barrel's eager weight is registration metadata plus those pane-side pieces, which
@@ -271,7 +281,7 @@ keeps it.
 - **Monaco runs its vendored DOMPurify.** `monaco-editor` sanitizes hovers and rendered markdown with its own
   copy under `esm/vs/base/browser/dompurify`, so only a Monaco upgrade changes the sanitizer that runs; the
   `dompurify` it declares is never imported. The vendored copy predates several DOMPurify advisories. The
-  exposure is accepted: this read-only reader has no language services, hover providers or decoration
+  exposure is accepted: this plain editor has no language services, hover providers or decoration
   hover messages, so hover markdown is Monaco's own, and it calls DOMPurify with hooks and
   `RETURN_DOM_FRAGMENT`, never `IN_PLACE` or `SAFE_FOR_TEMPLATES`.
   Monaco 0.57 vendors 3.4.15. The root `overrides.dompurify` pin only keeps the declared copy on Mermaid's
@@ -867,10 +877,11 @@ content's own height.
   ligatures — a computed read, because the token is an unresolved `calc()`), cached per `data-fonts`
   revision and re-read on `onFontsChange`; a change then waits for that face and calls
   `remeasureFonts()`. Spacing tokens stay static generated CSS (themes set only colours).
-- **The desktop Monaco surface is a reader, not a language workstation.** Its file-only options keep the
-  configured wrapping, generated code typography, minimap/overview-ruler removal and 6px shadowless scrollbar,
-  and add read-only messaging, the path as its accessible label, an 8px top inset, three-character line-number
-  gutter, full active-line paint, smooth scrolling, active bracket-pair + indentation guides, single-file
+- **The desktop Monaco surface is a plain text editor, not a language workstation.** Its file-only options
+  keep the configured wrapping, generated code typography, minimap/overview-ruler removal and 6px shadowless
+  scrollbar, and add `readOnly` with read-only messaging only when the host passes no `editing`, the path as
+  its accessible label, an 8px top inset, three-character line-number gutter, full active-line paint,
+  smooth scrolling, active bracket-pair + indentation guides, single-file
   occurrence highlighting, and ambiguous-Unicode suppression. Opaque `viewState` is restored only after its
   editor-state shape is validated and is saved on unmount, so tab switches round-trip scroll and folding.
   A review focus that arrives with the mount jumps to its line (`revealLineNow`, an immediate scroll): a
@@ -892,8 +903,8 @@ content's own height.
   (review attaches only at mount). Its layout cleanup saves the view state before it disposes the editor
   and the model, in that order. A path change on a live editor swaps the model in place, and the language
   follows the path, because `RendererView` is keyed by implementation, not path. New text calls `setValue`
-  only when it differs from the text last applied: the editor is read-only, so the last applied text is
-  the model's text and reading it back (`getValue()`) would only cost a full copy. The model and options
+  only when it differs from the text last applied **and the editor holds no draft**: a clean model's text is
+  the last applied text, so reading it back (`getValue()`) would only cost a full copy. The model and options
   effects skip their first run, because the mount just created the editor with exactly those inputs. The
   editor lives in a layout effect, so a re-suspend inside the view's Suspense boundary disposes it (and any
   open review composer); nothing re-suspends there today, because each `RendererView` has its own boundary
@@ -901,6 +912,20 @@ content's own height.
   A review focus in the mount commit reveals its line with `ScrollType.Immediate`: a smooth reveal issued
   before the editor's first frame never lands (found by the far-off worktree comment e2e). A later focus on
   a live editor scrolls smoothly.
+- **Dirtiness is a model version, not a text comparison.** The editor remembers the model's
+  `getAlternativeVersionId()` at the saved text; a change is dirty exactly when the current alternative
+  version differs, so undo back to the saved state reports `onDraft(null)` and a keystroke costs no O(n)
+  compare. The comparison runs on the **model's** `onDidChangeContent`, never the editor's
+  `onDidChangeModelContent`: the editor relays an undo before the model restores its alternative version, so
+  an editor-level listener sees an undo to the saved text as one more edit and the dot never clears. A mount
+  (or a path's model swap) with a `draft` creates the model at the saved text and applies the draft as **one
+  undoable edit**, so undo still reaches the saved state after a tab switch. When the host clears the draft
+  (a save landed, Reload or a discard) the model is set to the saved text only if it is not already there —
+  a save the user did not type past keeps the undo history — and that version becomes the saved one. When
+  the saved text moves while a draft remains (the user typed during a save), no version equals the saved
+  text any more, so the tab stays dirty until the next save. Mod+S (`KeyMod.CtrlCmd`, Cmd on Apple) is an
+  editor command, so it saves only while that editor has focus and never opens the browser's save-page
+  dialog there.
 - **Code surfaces re-theme from generic tokens, resiliently.** `monacoSetup` owns the sole `EDITOR_THEME`:
   `createFileEditor` applies it and the theme refresh defines it. The host's `code.editorTheme` resolves the
   Pierre color table chat uses, plus the complete editor/widget/menu/input colour map, to hex; Monaco defines

@@ -65,6 +65,12 @@ export interface ResourceReveal {
 	tick: number;
 }
 
+export interface ResourceEditing {
+	draft?: string;
+	onDraft(draft: string | null): void;
+	onSave(text: string): void;
+}
+
 export interface ResourceViewProps {
 	resource: ResourceDescriptor;
 	content: ResourceContent;
@@ -74,6 +80,7 @@ export interface ResourceViewProps {
 	onViewState?(state: unknown): void;
 	reveal?: ResourceReveal;
 	onRevealHandled?(tick: number): void;
+	editing?: ResourceEditing;
 }
 
 export interface HunkActions {

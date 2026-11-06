@@ -108,11 +108,12 @@ export function fileEditorOptions(
 	bounded: boolean,
 	path: string,
 	font: ResolvedFont,
+	editable: boolean,
 ) {
 	const lineHeight = Number.parseFloat(cssVar("--tr-line-height-default") ?? "") || undefined;
 	const paddingTop = Number.parseFloat(cssVar("--space-8") ?? "");
 	const options: editor.IStandaloneEditorConstructionOptions = {
-		readOnly: true,
+		readOnly: !editable,
 		readOnlyMessage: { value: t("panels.monacoSetup.readOnly") },
 		ariaLabel: path,
 		unicodeHighlight: { ambiguousCharacters: false },

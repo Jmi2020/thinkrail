@@ -14,6 +14,7 @@ import {
 import { type ResourceHost, useResourceHost, useResourcePreferences } from "../host";
 import type { ResourceViewProps, SurfaceReview } from "../registry";
 import { MonacoReviewZones } from "./MonacoReviewZones";
+import { attachFileEditing, type FileEditingSession } from "./monacoEditing";
 import { decorateEditorContextMenus } from "./monacoMenuIcons";
 import {
 	createFileEditor,
@@ -60,6 +61,7 @@ export default function MonacoEditor({
 	onViewState,
 	reveal,
 	onRevealHandled,
+	editing,
 }: ResourceViewProps) {
 	const t = useT();
 	const readerKeys = useReaderKeys();
@@ -68,29 +70,43 @@ export default function MonacoEditor({
 	const scope = useId().replace(/[^\w-]/g, "");
 	const path = resource.path;
 	const text = content.kind === "text" ? content.text : "";
+	const draft = editing?.draft;
+	const editable = editing !== undefined;
 	const commentLabels = {
 		selection: t("review.widget.commentOnSelection"),
 		line: t("viewer.code.commentOnLine"),
 	};
+	const saveLabel = t("panels.monacoSetup.save");
 	const font = useSyncExternalStore(onFontsChange, editorFont);
-	const options = fileEditorOptions(t, fileLineWidth, fileLineWidthBounded, resource.path, font);
+	const options = fileEditorOptions(
+		t,
+		fileLineWidth,
+		fileLineWidthBounded,
+		resource.path,
+		font,
+		editable,
+	);
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const commentingRef = useRef<ReviewCommenting | null>(null);
 	const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
+	const editingRef = useRef<FileEditingSession | null>(null);
 	const threadsRef = useRef<ReturnType<typeof attachReviewThreads> | null>(null);
 	const decorationsRef = useRef<string[]>([]);
 	const freshMountRef = useRef(false);
-	const appliedRef = useRef({ scope, path, text, options });
+	const appliedRef = useRef({ scope, path, text, draft, options });
 	const latestRef = useRef({
 		scope,
 		path,
 		text,
+		draft,
 		options,
 		commentLabels,
+		saveLabel,
 		viewState,
 		review,
 		onViewState,
 		readerKeys,
+		editing,
 	});
 	const [reviewZones, setReviewZones] = useState<MonacoReviewZoneState>({
 		threads: [],
@@ -102,12 +118,15 @@ export default function MonacoEditor({
 			scope,
 			path,
 			text,
+			draft,
 			options,
 			commentLabels,
+			saveLabel,
 			viewState,
 			review,
 			onViewState,
 			readerKeys,
+			editing,
 		};
 	});
 
@@ -116,12 +135,20 @@ export default function MonacoEditor({
 		if (!container) return;
 		const mount = latestRef.current;
 		const codeEditor = createFileEditor(container, mount);
+		const fileEditing = attachFileEditing(codeEditor, {
+			editable: mount.editing !== undefined,
+			saveLabel: mount.saveLabel,
+			editing: () => latestRef.current.editing,
+		});
+		fileEditing.restore(mount.draft);
 		editorRef.current = codeEditor;
+		editingRef.current = fileEditing;
 		freshMountRef.current = true;
 		appliedRef.current = {
 			scope: mount.scope,
 			path: mount.path,
 			text: mount.text,
+			draft: mount.draft,
 			options: mount.options,
 		};
 		const menuIcons = decorateEditorContextMenus(codeEditor);
@@ -161,23 +188,39 @@ export default function MonacoEditor({
 			threadsRef.current = null;
 			commentingRef.current = null;
 			editorRef.current = null;
+			editingRef.current = null;
 			decorationsRef.current = [];
+			fileEditing.dispose();
 			disposeFileEditor(codeEditor);
 		};
 	}, []);
 
 	useLayoutEffect(() => {
 		const codeEditor = editorRef.current;
+		const fileEditing = editingRef.current;
 		const applied = appliedRef.current;
 		if (
 			!codeEditor ||
-			(applied.scope === scope && applied.path === path && applied.text === text)
+			!fileEditing ||
+			(applied.scope === scope &&
+				applied.path === path &&
+				applied.text === text &&
+				applied.draft === draft)
 		) {
 			return;
 		}
-		syncFileModel(codeEditor, { scope, path, text }, applied.text);
-		appliedRef.current = { ...applied, scope, path, text };
-	}, [scope, path, text]);
+		if (applied.scope !== scope || applied.path !== path) {
+			syncFileModel(codeEditor, { scope, path, text }, applied.text);
+			fileEditing.restore(draft);
+		} else {
+			fileEditing.sync(text, applied.text, draft);
+		}
+		appliedRef.current = { ...applied, scope, path, text, draft };
+	}, [scope, path, text, draft]);
+
+	useLayoutEffect(() => {
+		editingRef.current?.setEditable(editable);
+	}, [editable]);
 
 	useLayoutEffect(() => {
 		commentingRef.current?.setLabels(commentLabels);

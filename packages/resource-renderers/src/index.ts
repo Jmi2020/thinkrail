@@ -35,6 +35,7 @@ export {
 	type ResourceContent,
 	type ResourceDescriptor,
 	type ResourceDiffProps,
+	type ResourceEditing,
 	type ResourceEnvironment,
 	type ResourceIntent,
 	type ResourceRenderer,
