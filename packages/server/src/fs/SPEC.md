@@ -72,9 +72,10 @@ classification every content read in the host shares. Agent and review writes ar
   file is gone) instead of throwing: staleness is the expected outcome of the agent editing the same
   file, the client needs the current hash to offer Overwrite, and a `WsResponse` error carries only
   `error` + `errorCode`. A target whose current bytes are not text is refused as an error — the editor
-  only opens text — and so are escapes and `.git`. The content is written as UTF-8 (a BOM the client
-  kept is a character of the string, so it round-trips); an existing file keeps its permission bits and a
-  new one gets `0644`. Success answers the written bytes' `ResourceMeta`, so the client's base hash is the
+  only opens text — and so are escapes and `.git`. The content is written as UTF-8. A file that starts
+  with a UTF-8 BOM keeps it even when the incoming text does not carry one (an editor may strip it), so a
+  save never silently drops the BOM; text that does carry one is written as is. An existing file keeps its
+  permission bits, setuid/setgid/sticky included, and a new one gets `0644`. Success answers the written bytes' `ResourceMeta`, so the client's base hash is the
   host's own reading of what landed. **`workspaceRelativePath(root, path)`** is the one
   conversion from a native or absolute path to the wire's worktree-relative POSIX form (architecture
   Decision 22): resolved against the root, `null` when outside (a name such as `..env` is inside), `""` for
@@ -185,8 +186,10 @@ classification every content read in the host shares. Agent and review writes ar
   without an `await`, so no other host request — a `change.revert`, another save — can land between
   the check and the write; the host additionally runs `fs.writeFile` on the per-workspace change chain
   ([[submodule-server-host]]) so a save never interleaves with a revert's own load → verify → write. A
-  process outside the host (the user's own editor) can still race the rename; that window is the same
-  one every editor has and is not closed here.
+  write that does not go through a host request — the in-process agent's own file tools, whose async I/O
+  runs on the libuv threadpool, or another process such as the user's own editor — can still land between
+  the read and the rename; that window is microseconds wide, the same one every editor has, and is not
+  closed here.
 - **Extension never beats the bytes.** A `.md` file whose content is a PNG reports `image/png`; the
   filename is consulted only when the bytes say nothing, so a mislabelled resource cannot talk a
   renderer into parsing it as text.

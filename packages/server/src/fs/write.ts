@@ -15,6 +15,11 @@ import { resolveWorktreeEntry } from "./files";
 
 const NEW_FILE_MODE = 0o644;
 const UTF8 = new TextEncoder();
+const BOM = "\uFEFF";
+
+function startsWithBom(bytes: Uint8Array): boolean {
+	return bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+}
 
 interface WriteFileParams {
 	workspaceId: string;
@@ -48,7 +53,7 @@ function currentFile(abs: string, path: string): { bytes: Uint8Array; mode: numb
 		throw error;
 	}
 	if (!stat.isFile()) throw new Error(`${path} is not a regular file`);
-	return { bytes: readFileSync(abs), mode: stat.mode & 0o777 };
+	return { bytes: readFileSync(abs), mode: stat.mode & 0o7777 };
 }
 
 export function writeFile(params: WriteFileParams): FileWriteResult {
@@ -59,7 +64,9 @@ export function writeFile(params: WriteFileParams): FileWriteResult {
 	if (current !== null && !classifyBytes(current.bytes).text) {
 		throw new Error(`${params.path} is not a text file`);
 	}
-	const bytes = UTF8.encode(params.content);
+	const keepBom =
+		current !== null && startsWithBom(current.bytes) && !params.content.startsWith(BOM);
+	const bytes = UTF8.encode(keepBom ? `${BOM}${params.content}` : params.content);
 	writeFileAtomic(abs, bytes, current?.mode ?? NEW_FILE_MODE);
 	return { ok: true, meta: resourceMeta(bytes, params.path) };
 }

@@ -148,3 +148,29 @@ posixTest("writeFile refuses a symlinked leaf instead of replacing or following 
 	).toThrow("not a regular file");
 	expect(readFileSync(target, "utf8")).toBe("export const a = 1;\n");
 });
+
+test("writeFile keeps a leading UTF-8 BOM the editor's text did not carry", () => {
+	const path = join(root, "bom.txt");
+	const original = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("old\n")]);
+	writeFileSync(path, original);
+
+	const result = writeFile({
+		workspaceId: "w1",
+		path: "bom.txt",
+		content: "new\n",
+		expectHash: hashBytes(original),
+	});
+
+	const written = readFileSync(path);
+	expect([...written.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+	expect(written.subarray(3).toString("utf8")).toBe("new\n");
+	expect(result).toMatchObject({ ok: true, meta: { hash: hashBytes(written) } });
+
+	writeFile({
+		workspaceId: "w1",
+		path: "bom.txt",
+		content: "\uFEFFnewer\n",
+		expectHash: hashBytes(written),
+	});
+	expect(readFileSync(path).toString("utf8")).toBe("\uFEFFnewer\n");
+});
