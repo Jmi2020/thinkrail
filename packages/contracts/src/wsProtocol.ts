@@ -173,7 +173,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 147;
+export const PROTOCOL_VERSION = 148;
+export const PLAN_MODE_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
@@ -589,6 +590,7 @@ export const WS_METHODS = {
 	sessionSetModel: "session.setModel",
 	sessionDisableServerFallback: "session.disableServerFallback",
 	sessionSetThinkingLevel: "session.setThinkingLevel",
+	sessionSetPlanMode: "session.setPlanMode",
 	sessionCompact: "session.compact",
 	sessionGetStats: "session.getStats",
 	sessionGetContextBreakdown: "session.getContextBreakdown",
@@ -1420,7 +1422,12 @@ export interface WsMethodMap {
 	"speech.cancelInstall": { params: Record<string, never>; result: Ack };
 	"speech.remove": { params: Record<string, never>; result: Ack };
 	"session.create": {
-		params: { workspaceId: string; model?: WireModel; thinkingLevel?: ThinkingLevel };
+		params: {
+			workspaceId: string;
+			model?: WireModel;
+			thinkingLevel?: ThinkingLevel;
+			planMode?: boolean;
+		};
 		result: { sessionId: string; model: WireModel | null; thinkingLevel: ThinkingLevel };
 	};
 	"session.prompt": {
@@ -1456,6 +1463,7 @@ export interface WsMethodMap {
 	"session.setModel": { params: { sessionId: string; model: WireModel }; result: Ack };
 	"session.disableServerFallback": { params: { sessionId: string }; result: WireModel };
 	"session.setThinkingLevel": { params: { sessionId: string; level: ThinkingLevel }; result: Ack };
+	"session.setPlanMode": { params: { sessionId: string; on: boolean }; result: Ack };
 	"session.compact": { params: { sessionId: string; instructions?: string }; result: Ack };
 	"session.getStats": { params: { sessionId: string }; result: SessionStats };
 	"session.getContextBreakdown": { params: { sessionId: string }; result: ContextBreakdown };

@@ -134,6 +134,7 @@ export type PiEvent =
 	| { type: "session_info_changed"; name: string | undefined }
 	| { type: "entry_appended"; entryType: string }
 	| { type: "thinking_level_changed"; level: ThinkingLevel }
+	| { type: "plan_mode_changed"; on: boolean }
 	| {
 			type: "compaction_end";
 			reason: "manual" | "threshold" | "overflow";
@@ -254,6 +255,7 @@ export interface SessionSummary {
 	firstPrompt?: string;
 	model: WireModel | null;
 	thinkingLevel: ThinkingLevel;
+	planMode?: boolean;
 	isStreaming: boolean;
 	messageCount: number;
 	updatedAt: number;

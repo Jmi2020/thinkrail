@@ -301,7 +301,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     `pi-coding-agent`, so it's **mirrored** here (the `agent_end.willRetry` + `agent_settled` /
     `queue_update` / `compaction_*` / `auto_retry_*` / `summarization_retry_*` /
     `session_info_changed` / `thinking_level_changed` / host-projected `entry_appended { entryType }`
-    members, plus `bash_execution_update` — mirrored
+    members, the host-authored **`plan_mode_changed { on }`** (no pi counterpart — see *Plan mode*
+    below), plus `bash_execution_update` — mirrored
     for union fidelity only; the host never calls `executeBash`, so the UI never receives it).
     Every message an event carries (`message_*`, `turn_end` with its `toolResults`, `agent_end.messages`) is
     typed as **`WireAgentMessage`** — `TranscriptMessage` plus the `WireBranchSummary` / `WireBashExecution`
@@ -410,6 +411,16 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     the server's transcript filter and history index, whose alignment keeps a history hit's `messageIndex`
     valid against the client's `turnIdByMessageIndex` — a role added to one side but not the other would
     silently shift every later jump anchor.
+  - **Plan mode** (`PLAN_MODE_PROTOCOL_VERSION`, v148) — a per-chat flag that makes the agent read-only
+    until the user approves its plan. **`SessionSummary.planMode`** (optional, additive) is the host's
+    read of the flag, live and disk summaries alike; absent means an older host, which a client treats as
+    off and offers no plan-mode control for. **`session.setPlanMode { sessionId, on }`** sets it on a live
+    chat; `session.create` accepts an optional **`planMode`** for a chat that starts in it (default off).
+    The host announces every change — the mutation, an approved plan — with the host-authored
+    **`plan_mode_changed { on }`** `PiEvent`, so every frontend of the chat follows. The flag rides pi's
+    transcript (a `thinkrail-plan-mode` custom entry), never `AppConfig`. The approval itself is an
+    ordinary `session.respondToTool` reply to the `exit_plan_mode` call; its shape belongs to the
+    plan-mode extension ([[module-ext-plan-mode]]), not this package.
   - **Chat titles** — `SessionSummary.title` is the read projection of pi's durable name, `""` while
     the session has none; clients word that default in their own language (no English placeholder crosses
     the wire). The additive `session.rename` mutation takes
@@ -1209,7 +1220,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `clearQueue`, see the server agent SPEC)/**`abort`** (ordinary abort preserves queued lanes for Interrupt;
   `{ restoreQueue: true }` atomically drains complete content before signalling abort and returns it after the
   session reaches idle, which is Stop's lossless path)/`dispose`/**`delete`**/`setModel`/
-  `setThinkingLevel`/`compact`/`getStats`/`getCommands`/`extUiReply`/**`respondToTool`** (the inline
+  `setThinkingLevel`/**`setPlanMode`** (`{ sessionId, on }` → ack, see *Plan mode*)/`compact`/`getStats`/`getCommands`/`extUiReply`/**`respondToTool`** (the inline
   reply to an interactive tool call, correlated by tool call id)/**`list`**/**`getMessages`** (the
   read side) / **`settings.update`** (merge + validate + persist a top-level partial `AppConfig`; rejects a
   non-object payload or unknown key and drops retired keys; when present, `customLayoutPresets` and

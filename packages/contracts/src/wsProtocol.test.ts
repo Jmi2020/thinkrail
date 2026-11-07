@@ -78,6 +78,7 @@ import {
 	ONBOARDING_PROTOCOL_VERSION,
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
+	PLAN_MODE_PROTOCOL_VERSION,
 	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
 	PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
@@ -1000,6 +1001,12 @@ test("the context breakdown is pinned to v146", () => {
 });
 
 test("the Resources layout tool is pinned to v147", () => {
-	expect(PROTOCOL_VERSION).toBe(147);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
+});
+
+test("plan mode is pinned to v148 with its session method", () => {
+	expect(PLAN_MODE_PROTOCOL_VERSION).toBe(148);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PLAN_MODE_PROTOCOL_VERSION);
+	expect(WS_METHODS.sessionSetPlanMode).toBe("session.setPlanMode");
 });
