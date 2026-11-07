@@ -156,7 +156,7 @@ test("a pending exit_plan_mode card renders the plan, and Approve responds and l
 	}
 });
 
-test("a new workspace's chat starts in plan mode when Plan is picked before its first message", async ({
+test("a new workspace's chat starts in plan mode when Plan is picked before its first message, and Shift+Tab in its empty prompt leaves it alone", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
@@ -169,11 +169,15 @@ test("a new workspace's chat starts in plan mode when Plan is picked before its 
 	const prompt = dialog.getByTestId("ws-prompt");
 	await expect(pending).toHaveAttribute("aria-pressed", "false");
 	await prompt.click();
+	await expect(prompt).toHaveValue("");
 	await page.keyboard.press("Shift+Tab");
+	await expect(prompt).not.toBeFocused();
+	await expect(pending).toHaveAttribute("aria-pressed", "false");
+	await pending.focus();
+	await page.keyboard.press("Enter");
 	await expect(pending).toHaveAttribute("aria-pressed", "true");
-	await expect(prompt).toBeFocused();
 	await expect(dialog.getByTestId("ws-plan-mode-status")).toHaveText("Plan mode on");
-	await page.keyboard.press("Shift+Tab");
+	await pending.click();
 	await expect(pending).toHaveAttribute("aria-pressed", "false");
 	await pending.click();
 	await expect(pending).toHaveAttribute("aria-pressed", "true");

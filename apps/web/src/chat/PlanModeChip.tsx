@@ -6,10 +6,12 @@ export function PlanModeChip({
 	on,
 	onToggle,
 	testId,
+	shortcut = true,
 }: {
 	on: boolean;
 	onToggle: () => void;
 	testId: string;
+	shortcut?: boolean;
 }) {
 	const t = useT();
 	return (
@@ -21,7 +23,9 @@ export function PlanModeChip({
 				data-testid={testId}
 				data-active={on}
 				aria-pressed={on}
-				tooltip={t("chat.composer.planModeTooltip")}
+				tooltip={t(
+					shortcut ? "chat.composer.planModeTooltip" : "chat.composer.planModeTooltipPlain",
+				)}
 				onClick={onToggle}
 				className="shrink-0"
 			>

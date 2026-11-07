@@ -777,9 +777,10 @@ a project picker, the prompt hero, and the reused
   newly-created session share the host resolver (see `submodule-server-agent`). Favorites/recents arrive
   through `chat/useModelPreferences`, the same seam the composer uses.
   Beside the picker sits the composer's **Plan** chip (`chat/PlanModeChip`, `ws-plan-mode`), shown from
-  `PLAN_MODE_PROTOCOL_VERSION`: it and **Shift+Tab in an empty prompt** (after the slot and slash branches,
-  exactly as in the composer) choose whether the new chat **starts in plan mode** before its first message
-  exists. The choice rides the creation — `WorkspaceKickoff.planMode` on `workspace.startCreate`, or
+  `PLAN_MODE_PROTOCOL_VERSION`: it chooses whether the new chat **starts in plan mode** before its first
+  message exists. Shift+Tab does not toggle it here (unlike the composer): the dialog is a modal form with
+  controls above the prompt, so Shift+Tab keeps its ordinary reverse focus move and the chip's tooltip omits
+  the shortcut. The choice rides the creation — `WorkspaceKickoff.planMode` on `workspace.startCreate`, or
   `session.create { planMode }` on the folder and pre-v104 paths, where the store's runtime is set to match
   at once — so the kickoff prompt's run is already gated. It is off on every opening, except that
   **Edit & retry** restores it from the dismissed kickoff.

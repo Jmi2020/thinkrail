@@ -903,19 +903,6 @@ export function NewWorkspaceDialog({
 								}
 								if (prMenuOpen && prCompletion.handleKeyDown(e)) return;
 								if (slashCompletion.handleKeyDown(e)) return;
-								if (
-									e.key === "Tab" &&
-									e.shiftKey &&
-									!e.altKey &&
-									!e.ctrlKey &&
-									!e.metaKey &&
-									prompt === "" &&
-									supportsPlanMode
-								) {
-									e.preventDefault();
-									setPlanMode((on) => !on);
-									return;
-								}
 								if (e.key === "Enter" && !e.shiftKey) {
 									e.preventDefault();
 									if (submitEnabled && !e.repeat) void create();
@@ -1021,6 +1008,7 @@ export function NewWorkspaceDialog({
 								on={planMode}
 								onToggle={() => setPlanMode((on) => !on)}
 								testId="ws-plan-mode"
+								shortcut={false}
 							/>
 						) : null}
 					</div>

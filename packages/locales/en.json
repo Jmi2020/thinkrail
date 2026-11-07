@@ -215,6 +215,7 @@
 	"chat.composer.planModeOff": "Plan mode off",
 	"chat.composer.planModeOn": "Plan mode on",
 	"chat.composer.planModeTooltip": "Plan mode: the agent plans and waits for your approval before it edits (Shift+Tab)",
+	"chat.composer.planModeTooltipPlain": "Plan mode: the agent plans and waits for your approval before it edits",
 	"chat.composer.searchHistory": "Search history",
 	"chat.composer.send": "Send",
 	"chat.composer.sendOptions": "Send options",
