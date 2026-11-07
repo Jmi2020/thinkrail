@@ -47,17 +47,36 @@ card are the plan-mode extension ([[module-ext-plan-mode]]).
   `write`, `request_review`, `background_command stop`, unannotated MCP tools, unknown extension tools — is
   blocked. Edit and write stay in the tool list: changing tools mid-run is deferred to `agent_settled`, and
   an approval arrives mid-run, so the gate is the only enforcement.
-- **`isSafeCommand`** ports the SAFE/DESTRUCTIVE patterns of pi's example plan-mode extension and closes the
-  holes a hard gate cannot keep: the command is split on `&&`, `||`, `;`, `|`, `&` and newlines outside
-  quotes and **every** segment must start with an allowlisted read-only command and match no destructive
-  pattern (so `ls && rm -rf x` and `cat a | tee b` fail); command and process substitution (`` ` ``,
-  `$(`, `<(`, `>(`) and any output redirect other than to `/dev/null` or an fd duplicate (`2>&1`) are
-  refused; `find -delete/-exec/-ok/-fprint`, `fd -x/-X`, `sed -i`, `sort -o`, `--output` and git
-  subcommands that write refs or config are destructive. `curl`, `wget`, `awk`, interactive `top`/`htop`
-  and `env` with arguments are not allowlisted (each can write or run arbitrary programs). Destructive
-  patterns see quoted text too, so `rg "rm"` is refused — a false positive the `grep` tool covers. It is an
-  allowlist of shapes, not a sandbox: a read-only command given an output-file operand (`uniq in out`) is
-  not modeled.
+- **`isSafeCommand`** gates `bash` and `background_command start`, default deny:
+  - **Parse first.** A shell-word tokenizer (single and double quotes, backslash escapes) turns the
+    command into argv per pipeline stage; anything it cannot parse confidently is refused. Refused
+    metasyntax: `;`, `&`, `&&`, `||`, `|&`, newlines, backticks, any `$` outside single quotes (command,
+    process and parameter substitution), `<(` / `>(`, every redirection (`>`, `>>`, `<`, `2>`, `&>`, heredocs),
+    subshells `( )`, brace grouping or expansion `{ }`, and a word-initial `#`. Only plain `|` pipelines
+    remain, and **every stage** must pass. Checks run on the parsed argv, so quoting or escaping an option
+    (`sort '--output=x'`, `\rm`) changes nothing.
+  - **Allowlisted command names only** (exact first word — no paths, no `VAR=x cmd` assignments), each with
+    its own argv rule. Unrestricted readers: `cat head tail grep ls eza pwd echo printf wc diff stat du df
+    which whereis type printenv uname whoami id cal uptime ps free jq`; bare `env`; `uniq` with at most one
+    operand. Restricted commands deny unquoted globs (an expanded file name could become an option) and
+    match options as the programs do: any `--name` that is a **prefix** of a denied long option counts as it
+    (`--out` is `--output`), and short clusters are checked letter by letter (`-Hx`); option checks stop at
+    `--`. `rg` denies `--pre`, `--hostname-bin`; `fd` denies `-x`/`-X`, `--exec`, `--exec-batch`; `sort`
+    denies `-o`, `--output`, `--compress-program`; `date` denies `-s`, `--set` and any operand that is not
+    a `+format`; `tree` `-o`; `file` `-C`/`--compile`; `bat` `--pager`; `find` denies the actions `-delete`,
+    `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint`, `-fprint0`, `-fprintf`, `-fls`; `npm ls|list|view|info|
+    outdated`, `yarn list|info|why`; `node`/`python`/`python3`/`bun` only `--version`.
+  - **git:** no global options except `--no-pager`/`-P` (so `-c`, `-C`, `-p`/`--paginate`, `--exec-path`,
+    `--git-dir`, `--work-tree`, `--config-env` and every pager/editor override are denied); the read
+    subcommands `status log diff show blame grep shortlog describe rev-parse ls-files ls-tree cat-file
+    merge-base` deny `--ext-diff`, `--textconv`, `--filters`, `--output`, `--open-files-in-pager`/`-O`,
+    `--paginate`, `--upload-pack` (prefixes included); `branch` only in its listing forms, `remote` only
+    bare, `-v` or `get-url <name>`, `config` only `--get*`/`--list` without write options. `ls-remote` and
+    everything else is denied.
+  - Dropped from pi's example as unsafe to gate by pattern: `sed` (its scripts can execute and write —
+    `e`, `w`, `s///e`, `-i` in any spelling), `awk`, `curl`, `wget`, `less`/`more`, `top`/`htop`, `cd`.
+    Reading is covered by `cat`/`head`/`tail`/`grep`/`rg` and the agent's own read tools. Denials are
+    conservative: a safe command outside these shapes is refused, never guessed at.
 - **Persistence.** The flag is a session custom entry `PLAN_MODE_ENTRY` (`"thinkrail-plan-mode"`,
   `{ on: boolean }`); `planModeOf(entries)` is the latest one on a branch, `false` when there is none, so
   every chat starts with plan mode off and pi's own transcript carries the flag across restarts.
@@ -65,6 +84,14 @@ card are the plan-mode extension ([[module-ext-plan-mode]]).
   `approved` is `true`. The session manager applies it where it accepts the response — before the live
   tool resumes, or before a late (post-restart) response starts its turn — so the gate is already open
   when the agent acts on the approval. The rest of the response belongs to the extension.
+
+## What the gate is not
+
+Plan mode guards a **cooperative** agent against accidental mutation while it plans. It is not a
+sandbox: the bash rules are an allowlist of argv shapes, not an isolation boundary, and they do not defend
+against an adversarial model, a hostile repository configuration (git config and attributes can run
+programs for some read commands), or a read-only command given an output-file operand the rules do not
+model. Real isolation belongs to the host's permission and trust layers.
 
 ## Why the gate is core, not the extension's
 
