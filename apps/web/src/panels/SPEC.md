@@ -776,6 +776,13 @@ a project picker, the prompt hero, and the reused
   the pill shows a bare Default. The dialog does not choose a competing default: its display and
   newly-created session share the host resolver (see `submodule-server-agent`). Favorites/recents arrive
   through `chat/useModelPreferences`, the same seam the composer uses.
+  Beside the picker sits the composer's **Plan** chip (`chat/PlanModeChip`, `ws-plan-mode`), shown from
+  `PLAN_MODE_PROTOCOL_VERSION`: it and **Shift+Tab in an empty prompt** (after the slot and slash branches,
+  exactly as in the composer) choose whether the new chat **starts in plan mode** before its first message
+  exists. The choice rides the creation — `WorkspaceKickoff.planMode` on `workspace.startCreate`, or
+  `session.create { planMode }` on the folder and pre-v104 paths, where the store's runtime is set to match
+  at once — so the kickoff prompt's run is already gated. It is off on every opening, except that
+  **Edit & retry** restores it from the dismissed kickoff.
   The picker's popover portals into the dialog node (so its list scrolls under the Dialog scroll
   lock). Their catalog is the shared one — `chat/useModelCatalog`, so the dialog and the chat composer
   cannot drift — which means it is **live**: the picker's Refresh row can replace the list underneath a

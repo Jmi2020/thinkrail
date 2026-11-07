@@ -415,7 +415,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     until the user approves its plan. **`SessionSummary.planMode`** (optional, additive) is the host's
     read of the flag, live and disk summaries alike; absent means an older host, which a client treats as
     off and offers no plan-mode control for. **`session.setPlanMode { sessionId, on }`** sets it on a live
-    chat; `session.create` accepts an optional **`planMode`** for a chat that starts in it (default off).
+    chat; `session.create` and a workspace creation's `WorkspaceKickoff` accept an optional **`planMode`**
+    for a chat that starts in it (default off), so a choice made before the first message reaches that
+    message's run.
     The host announces every change — the mutation, an approved plan — with the host-authored
     **`plan_mode_changed { on }`** `PiEvent`, so every frontend of the chat follows. The flag rides pi's
     transcript (a `thinkrail-plan-mode` custom entry), never `AppConfig`. The approval itself is an
@@ -1100,7 +1102,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   the **background-creation set** (v104, **`WORKSPACE_CREATION_PROTOCOL_VERSION`**; a client facing an
   older host falls back to `workspace.create`): **`workspace.startCreate`** (`{ projectId, name?, baseRef?,
   kickoff? }` → a **`WorkspaceCreation`** as soon as the host has reserved its branch and path — the
-  checkout runs afterwards; `kickoff` is a **`WorkspaceKickoff`** `{ text, images?, model?, thinkingLevel? }`
+  checkout runs afterwards; `kickoff` is a **`WorkspaceKickoff`** `{ text, images?, model?, thinkingLevel?, planMode? }`
   the host holds and sends as the first chat message once the workspace exists, so it survives the window
   closing) / **`workspace.listCreations`** (every creation the host still holds, all projects — a
   (re)connecting client's hydration) / **`workspace.retryCreation`** (`{ id }`; cleans up an `interrupted` or

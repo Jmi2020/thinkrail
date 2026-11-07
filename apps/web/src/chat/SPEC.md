@@ -1795,15 +1795,19 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   stays in the transcript marked aborted, and messages still queued keep their lanes (they deliver in
   the run the interrupt starts). Rejection restores the draft like other streaming sends.
 - **Plan mode** (`Composer` + `ChatView`; host side: [[submodule-server-agent-plan-mode]]) — the
-  **Plan** chip (`composer-plan-mode`, `aria-pressed`) follows the model control and is
+  **Plan** chip (`PlanModeChip`, `composer-plan-mode`, `aria-pressed`) follows the model control and is
   highlighted (soft primary, filled icon) while the chat is in plan mode; its tooltip names the shortcut,
   and the placeholder says the agent will plan before it builds. In the *Idle island* it sits beside the
   model bubble, inside the bubble's span — so `islandNeedsOwnRow` counts it as part of the model width,
   it stops focus propagation like the bubble (pressing it never expands the box) and hides with it under a
-  320px chat — framed like the bubble (6px radius, the island's height); in the expanded box it sits
+  320px chat; in the expanded box it sits
   beside the footer's model · effort pill, and its width comes off the pill's room in `footerFit`
   (`leading`), so the pill folds into its bubble before the chip could push Send out. Exactly one of the
-  two is mounted at a time, so the test id stays unique. **Shift+Tab in an empty composer**
+  two is mounted at a time, so the test id stays unique. The chip carries a visually hidden
+  `role="status"` live region ("Plan mode on" / "Plan mode off", `composer-plan-mode-status`), so a
+  screen reader hears every change — the chip, Shift+Tab, or an approved plan — and not only the
+  `aria-pressed` flip. The same chip in `NewWorkspaceDialog` picks plan mode before a chat exists (see
+  `panels/SPEC.md`). **Shift+Tab in an empty composer**
   toggles it, as in Claude Code: the branch runs after the IME guard, after every slot / mention /
   slash-menu branch (each of which owns Tab while active) and after the plain Shift+Tab that goes to a
   waiting docked question or to the attachment chips (`onShiftTabOut`, `composerShiftTabOut`) — those

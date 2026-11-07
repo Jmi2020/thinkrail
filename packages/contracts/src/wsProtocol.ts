@@ -416,6 +416,7 @@ export interface WorkspaceKickoff {
 	images?: ImageContent[];
 	model?: WireModel;
 	thinkingLevel?: ThinkingLevel;
+	planMode?: boolean;
 }
 
 export interface WorkspaceCreation {

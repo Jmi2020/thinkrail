@@ -29,6 +29,22 @@ async function hostPlanMode(
 	}
 }
 
+async function hostPlanModeAnywhere(page: Page, sessionId: string): Promise<boolean | undefined> {
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	try {
+		for (const project of await wire.request("project.list", {})) {
+			for (const workspace of await wire.request("workspace.list", { projectId: project.id })) {
+				const sessions = await wire.request("session.list", { workspaceId: workspace.id });
+				const found = sessions.find((session) => session.sessionId === sessionId);
+				if (found) return found.planMode;
+			}
+		}
+		return undefined;
+	} finally {
+		wire.close();
+	}
+}
+
 async function expectSessionToContain(path: string, needle: string): Promise<void> {
 	await expect
 		.poll(() => readFileSync(path, "utf8").includes(needle), { timeout: 10_000 })
@@ -138,4 +154,42 @@ test("a pending exit_plan_mode card renders the plan, and Approve responds and l
 	} finally {
 		rmSync(session.path, { force: true });
 	}
+});
+
+test("a new workspace's chat starts in plan mode when Plan is picked before its first message", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const dialog = page.getByTestId("new-workspace-dialog");
+	await expect(async () => {
+		if (!(await dialog.isVisible())) await page.getByTestId("add-workspace").first().click();
+		await expect(dialog).toBeVisible({ timeout: 5_000 });
+	}).toPass({ timeout: 30_000 });
+	const pending = dialog.getByTestId("ws-plan-mode");
+	const prompt = dialog.getByTestId("ws-prompt");
+	await expect(pending).toHaveAttribute("aria-pressed", "false");
+	await prompt.click();
+	await page.keyboard.press("Shift+Tab");
+	await expect(pending).toHaveAttribute("aria-pressed", "true");
+	await expect(prompt).toBeFocused();
+	await expect(dialog.getByTestId("ws-plan-mode-status")).toHaveText("Plan mode on");
+	await page.keyboard.press("Shift+Tab");
+	await expect(pending).toHaveAttribute("aria-pressed", "false");
+	await pending.click();
+	await expect(pending).toHaveAttribute("aria-pressed", "true");
+
+	await dialog.getByTestId("create-workspace").click();
+	await expect(dialog).toBeHidden();
+	const chatTab = page.locator('[data-testid="editor-tab"][data-kind="chat"]').first();
+	await expect(chatTab).toBeVisible();
+	const sessionId = await chatTab.getAttribute("data-session-id");
+	if (!sessionId) throw new Error("the chat tab carries no session id");
+	const chip = page.getByTestId("composer-plan-mode");
+	await expect(chip).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByTestId("composer-plan-mode-status")).toHaveText("Plan mode on");
+	await expect.poll(() => hostPlanModeAnywhere(page, sessionId)).toBe(true);
+
+	await chip.click();
+	await expect(page.getByTestId("composer-plan-mode-status")).toHaveText("Plan mode off");
+	await expect.poll(() => hostPlanModeAnywhere(page, sessionId)).toBe(false);
 });

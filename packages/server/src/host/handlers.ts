@@ -539,6 +539,7 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 		{
 			...(kickoff.model ? { model: kickoff.model } : {}),
 			...(kickoff.thinkingLevel ? { thinkingLevel: kickoff.thinkingLevel } : {}),
+			...(kickoff.planMode ? { planMode: true } : {}),
 		},
 		{ pick: !internal },
 	);

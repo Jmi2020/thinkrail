@@ -20,6 +20,7 @@ import type {
 	AppConfig,
 	OpenPrResult,
 	Project,
+	SessionSummary,
 	SlashCommandInfo,
 	SubagentCatalogEntry,
 	Template,
@@ -1050,6 +1051,39 @@ test("a background create hands the finished workspace a terminal and the held c
 		expect(removed[0]).toMatchObject({ id: creation.id, workspace: { id: creation.id } });
 		expect(removed[0]?.sessionId).toEqual(expect.any(String));
 		expect(await handleRequest("workspace.listCreations", {}, CTX)).toEqual([]);
+	} finally {
+		setWorkspaceCreationHandoff(null);
+		setWorkspaceCreationPublisher(null);
+		disposeAllSessions();
+		configurePiRuntime(null);
+		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+		cleanup();
+	}
+});
+
+test("a kickoff that asks for plan mode starts the held chat in plan mode", async () => {
+	const cleanup = await setupDefaultModelRuntime();
+	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "kickoff-plan" }));
+	const removed: WorkspaceCreationRemoved[] = [];
+	setWorkspaceCreationPublisher((event) => {
+		if (event.kind === "removed") removed.push(event.removed);
+	});
+	setWorkspaceCreationHandoff(workspaceCreationHandoff);
+	try {
+		const creation = (await handleRequest(
+			"workspace.startCreate",
+			{ projectId: "p1", kickoff: { text: "", planMode: true } },
+			CTX,
+		)) as WorkspaceCreation;
+		const workspace = await awaitWorkspaceCreation(creation.id);
+		const sessionId = removed[0]?.sessionId;
+		if (!sessionId) throw new Error("the kickoff started no chat");
+		const sessions = (await handleRequest(
+			"session.list",
+			{ workspaceId: workspace.id },
+			CTX,
+		)) as SessionSummary[];
+		expect(sessions.find((session) => session.sessionId === sessionId)?.planMode).toBe(true);
 	} finally {
 		setWorkspaceCreationHandoff(null);
 		setWorkspaceCreationPublisher(null);

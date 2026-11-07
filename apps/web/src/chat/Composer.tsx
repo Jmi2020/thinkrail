@@ -5,8 +5,6 @@ import {
 	RiFileLine as FileIcon,
 	RiFolderLine as FolderIcon,
 	RiHistoryLine as History,
-	RiRoadMapLine as PlanModeOff,
-	RiRoadMapFill as PlanModeOn,
 	RiSparkling2Line as Sparkles,
 	RiStopFill as StopFill,
 } from "@remixicon/react";
@@ -74,6 +72,7 @@ import {
 	type ModelSelection,
 } from "./ModelEffortPicker";
 import { isModelCommand, parseModelCommand } from "./nativeCommands";
+import { PlanModeChip } from "./PlanModeChip";
 import { PullRequestCompletionMenu } from "./PullRequestCompletionMenu";
 import {
 	AttachFilesButton,
@@ -969,27 +968,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const refocusField = () => focusSelection(caret);
 	const islandControl = collapsed ? (top ? "s" : "m") : undefined;
 	const planChip = onTogglePlanMode ? (
-		<Button
-			variant={planMode ? "soft-primary" : "ghost"}
-			size="m"
-			iconLeft={planMode ? PlanModeOn : PlanModeOff}
-			data-testid="composer-plan-mode"
-			data-active={planMode}
-			aria-pressed={planMode}
-			tooltip={t("chat.composer.planModeTooltip")}
-			onClick={onTogglePlanMode}
-			className={cn(
-				"shrink-0",
-				collapsed &&
-					cn(
-						"rounded-md",
-						top ? "h-24" : "h-36 px-12",
-						!planMode && "border-control-border-default bg-control-bg",
-					),
-			)}
-		>
-			{t("chat.composer.planMode")}
-		</Button>
+		<PlanModeChip on={planMode} onToggle={onTogglePlanMode} testId="composer-plan-mode" />
 	) : null;
 	const pickerProps = {
 		models,

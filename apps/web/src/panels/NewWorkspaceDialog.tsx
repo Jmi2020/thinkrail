@@ -45,6 +45,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { type DefaultPairOption, ModelEffortPicker } from "@/chat/ModelEffortPicker";
+import { PlanModeChip } from "@/chat/PlanModeChip";
 import { PullRequestCompletionMenu } from "@/chat/PullRequestCompletionMenu";
 import {
 	deriveProjectTrustNotice,
@@ -94,6 +95,7 @@ import {
 	selectChatsContainer,
 	selectPickerModels,
 	selectRepoProjects,
+	selectSupportsPlanMode,
 	toast,
 	useAppStore,
 	type WorkspaceRetryDraft,
@@ -175,6 +177,9 @@ export function NewWorkspaceDialog({
 	const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>("medium");
 	const [hostDefault, setHostDefault] = useState<ModelDefault | null>(null);
 	const [explicitPair, setExplicitPair] = useState(false);
+	const [planMode, setPlanMode] = useState(false);
+	const supportsPlanMode = useAppStore(selectSupportsPlanMode);
+	const startInPlanMode = planMode && supportsPlanMode;
 	const pendingDefault = useRef<(() => void) | null>(null);
 	const pickExplicitly = useCallback(() => {
 		pendingDefault.current?.();
@@ -345,6 +350,7 @@ export function NewWorkspaceDialog({
 		);
 		hostDefaultAsked.current = false;
 		setExplicitPair(false);
+		setPlanMode(retryDraft?.kickoff?.planMode === true);
 	}, [
 		open,
 		projectId,
@@ -562,6 +568,7 @@ export function NewWorkspaceDialog({
 				text,
 				...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
 				...(model && explicitPair ? { model, thinkingLevel } : {}),
+				...(startInPlanMode ? { planMode: true } : {}),
 			};
 			const started = async () =>
 				getTransport().request("workspace.startCreate", {
@@ -608,6 +615,7 @@ export function NewWorkspaceDialog({
 			const { result: session, syncedTick } = await createSessionWithSkillBaseline({
 				workspaceId: workspace.id,
 				...(model && explicitPair ? { model, thinkingLevel } : {}),
+				...(startInPlanMode ? { planMode: true } : {}),
 			});
 			store.openChatSession(
 				workspace.id,
@@ -616,6 +624,7 @@ export function NewWorkspaceDialog({
 				session.thinkingLevel,
 				syncedTick,
 			);
+			if (startInPlanMode) store.setPlanMode(session.sessionId, true);
 			if (!text && attachments.length === 0) return;
 			store.appendUserMessage(
 				session.sessionId,
@@ -894,6 +903,19 @@ export function NewWorkspaceDialog({
 								}
 								if (prMenuOpen && prCompletion.handleKeyDown(e)) return;
 								if (slashCompletion.handleKeyDown(e)) return;
+								if (
+									e.key === "Tab" &&
+									e.shiftKey &&
+									!e.altKey &&
+									!e.ctrlKey &&
+									!e.metaKey &&
+									prompt === "" &&
+									supportsPlanMode
+								) {
+									e.preventDefault();
+									setPlanMode((on) => !on);
+									return;
+								}
 								if (e.key === "Enter" && !e.shiftKey) {
 									e.preventDefault();
 									if (submitEnabled && !e.repeat) void create();
@@ -994,6 +1016,13 @@ export function NewWorkspaceDialog({
 							container={dialogEl}
 							className="max-w-full"
 						/>
+						{supportsPlanMode ? (
+							<PlanModeChip
+								on={planMode}
+								onToggle={() => setPlanMode((on) => !on)}
+								testId="ws-plan-mode"
+							/>
+						) : null}
 					</div>
 					<Button
 						variant="primary"
