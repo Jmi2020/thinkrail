@@ -41,13 +41,15 @@ card are the plan-mode extension ([[module-ext-plan-mode]]).
 - **Allowlist** (`planModeAllows`): `read`, `grep`, `find`, `ls`; `spec_get`, `spec_graph`, `spec_grep`;
   every `todo_*` (drafting the plan as todos is fine); `ask_user_question`, `visualize`; `web_search`,
   `fetch_content`, `get_search_content`; `get_subagent_result`, `set_title`, `Agent` (children carry the
-  same gate); `exit_plan_mode`; an `mcp__*` tool whose `annotations.readOnlyHint` is `true` (the MCP
+  same gate); pi's MCP resource tools `list_mcp_resources`, `list_mcp_resource_templates`,
+  `read_mcp_resource`; `exit_plan_mode`; an `mcp__*` tool whose `annotations.readOnlyHint` is `true` (the MCP
   confirmation precedent in [[submodule-server-agent-mcp]]); `bash` and `background_command start` only
   when `isSafeCommand(command)` passes, plus `background_command list|output`. Everything else — `edit`,
   `write`, `request_review`, `background_command stop`, unannotated MCP tools, unknown extension tools — is
   blocked. Edit and write stay in the tool list: changing tools mid-run is deferred to `agent_settled`, and
   an approval arrives mid-run, so the gate is the only enforcement.
-- **`isSafeCommand`** gates `bash` and `background_command start`, default deny:
+- **`isSafeCommand`** gates `bash` and `background_command start`. It is a small, explicit allowlist, and
+  everything it does not name is denied:
   - **Parse first.** A shell-word tokenizer (single and double quotes, backslash escapes) turns the
     command into argv per pipeline stage; anything it cannot parse confidently is refused. Refused
     metasyntax: `;`, `&`, `&&`, `||`, `|&`, newlines, backticks, any `$` outside single quotes (command,
@@ -55,33 +57,42 @@ card are the plan-mode extension ([[module-ext-plan-mode]]).
     subshells `( )`, brace grouping or expansion `{ }`, and a word-initial `#`. Only plain `|` pipelines
     remain, and **every stage** must pass. Checks run on the parsed argv, so quoting or escaping an option
     (`sort '--output=x'`, `\rm`) changes nothing.
-  - **Allowlisted command names only** (exact first word — no paths, no `VAR=x cmd` assignments), each with
-    its own argv rule. Unrestricted readers: `cat head tail grep ls eza pwd echo printf wc diff stat du df
-    which whereis type printenv uname whoami id cal uptime ps free jq`; bare `env`; `uniq` with at most one
-    operand. Restricted commands deny unquoted globs (an expanded file name could become an option) and
-    match options as the programs do: any `--name` that is a **prefix** of a denied long option counts as it
-    (`--out` is `--output`), and short clusters are checked letter by letter (`-Hx`); option checks stop at
-    `--`. `rg` denies `--pre`, `--hostname-bin`; `fd` denies `-x`/`-X`, `--exec`, `--exec-batch`; `sort`
-    denies `-o`, `--output`, `--compress-program`; `date` denies `-s`, `--set` and any operand that is not
-    a `+format`; `tree` `-o`; `file` `-C`/`--compile`; `bat` `--pager`; `find` denies the actions `-delete`,
-    `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint`, `-fprint0`, `-fprintf`, `-fls`; `npm ls|list|view|info|
-    outdated`, `yarn list|info|why`; `node`/`python`/`python3`/`bun` only `--version`.
-  - **git:** no global options except `--no-pager`/`-P` (so `-c`, `-C`, `-p`/`--paginate`, `--exec-path`,
-    `--git-dir`, `--work-tree`, `--config-env` and every pager/editor override are denied); the read
-    subcommands `status log diff show blame grep shortlog describe rev-parse ls-files ls-tree cat-file
-    merge-base` deny `--ext-diff`, `--textconv`, `--filters`, `--output`, `--open-files-in-pager`/`-O`,
-    `--paginate`, `--upload-pack` (prefixes included); `branch` only in its listing forms, `remote` only
-    bare, `-v` or `get-url <name>`, `config` only `--get*`/`--list` without write options. `ls-remote` and
-    everything else is denied.
-  - Dropped from pi's example as unsafe to gate by pattern: `sed` (its scripts can execute and write —
-    `e`, `w`, `s///e`, `-i` in any spelling), `awk`, `curl`, `wget`, `less`/`more`, `top`/`htop`, `cd`.
-    Reading is covered by `cat`/`head`/`tail`/`grep`/`rg` and the agent's own read tools. Denials are
-    conservative: a safe command outside these shapes is refused, never guessed at.
+  - **Commands** are matched by exact first word — no paths, no `VAR=x cmd` assignments, no unknown names.
+    Free readers (any arguments, globs allowed): `cat head tail grep ls pwd echo printf wc diff stat du df
+    which printenv uname whoami jq`; `env` only bare.
+  - **Explicit safe flags** for every command whose options can write or execute: a flag that is not on its
+    list is denied, long options must match exactly (no abbreviations), short clusters are read letter by
+    letter, unquoted globs are denied, and **`--` never ends the checks** — every word after it is still
+    checked, so an option smuggled behind `--` (or used as another option's value, `sort -T -- -o`) is
+    refused. A value an option consumes may not start with `-`.
+    - `rg`: `-n -N -i -S -s -w -x -F -l -c -v -o -U -u -H`, `-e -g -t -T -A -B -C -m -d` with a value, and
+      their long forms plus `--hidden --no-ignore --files --heading --no-heading --follow --color`. No
+      `--pre`, `--pre-glob`, `-z`/`--search-zip`, `-f`, `--hostname-bin`.
+    - `sort`: `-n -r -u -f -h -V`, `-k`/`-t` with a value (and their long forms). No `-o`, `-T`,
+      `--compress-program`, `--files0-from`.
+    - `tree`: `-a -d -f -C`, `-L`/`-I`/`-P` with a value, `--gitignore --noreport --dirsfirst`. No `-o`,
+      `-R`, `-H`, `--fromfile`.
+    - `uniq`: `-c -d -i -u` (and long forms), **stdin only** — no operand at all, a bare `-` counts as one.
+    - `find`: paths plus the predicates `-name -iname -path -ipath -regex -iregex -type -maxdepth -mindepth
+      -newer -mtime -mmin -size` (each with a value; a value may start with `-` only as a signed number) and
+      `-L -not ! ( ) -o -or -a -and -print -print0 -prune -empty`. Every action is denied (`-delete`, `-exec`,
+      `-execdir`, `-ok`, `-okdir`, `-fprint`, `-fprint0`, `-fprintf`, `-fls`, …).
+    - `git`: no global option except `--no-pager`/`-P`; `status`, `log`, `diff`, `show`, `blame`, `grep`,
+      `ls-files` and `rev-parse` each with their own short flag list (formats, stats, `--cached`, line
+      ranges, `-e` patterns …; never `--output`, `--ext-diff`, `--textconv`, `-O`/`--open-files-in-pager`);
+      `branch` only in its listing forms; `remote` only bare, `-v` or `get-url <name>`; `config` only
+      `--get`/`--get-all`/`--list`. Every other subcommand is denied.
+  - **Not allowlisted:** every runtime, interpreter and package manager (`node`, `python`, `python3`, `bun`,
+    `deno`, `ruby`, `perl`, `npm`, `npx`, `yarn`, `pnpm`, `pip`, `cargo`, `go`, `make`, …) — they execute
+    repo-configured or piped code (`python3 -v` runs stdin); `sed`, `awk`, `curl`, `wget`, `less`/`more`,
+    `fd`, `bat`, `file`, `date`, `cd`. Version checks read the files instead. Reading is covered by the
+    free readers and the agent's own read tools; denials are conservative, never guessed at.
 - **Persistence.** The flag is a session custom entry `PLAN_MODE_ENTRY` (`"thinkrail-plan-mode"`,
   `{ on: boolean }`); `planModeOf(entries)` is the latest one on a branch, `false` when there is none, so
   every chat starts with plan mode off and pi's own transcript carries the flag across restarts.
 - **Approval** (`approvesPlan(toolName, response)`): a response to an `exit_plan_mode` call whose
-  `approved` is `true`. The session manager applies it where it accepts the response — before the live
+  `approved` is `true` and whose `feedback` is absent or a string — the same shape the extension's tool
+  accepts, so the host never opens the gate for a response the tool then rejects. The session manager applies it where it accepts the response — before the live
   tool resumes, or before a late (post-restart) response starts its turn — so the gate is already open
   when the agent acts on the approval. The rest of the response belongs to the extension.
 

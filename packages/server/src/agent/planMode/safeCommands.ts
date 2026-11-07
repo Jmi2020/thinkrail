@@ -75,75 +75,248 @@ function parsePipeline(command: string): Word[][] | null {
 	return stages.every((stage) => stage.length > 0) ? stages : null;
 }
 
-function operands(args: readonly Word[]): string[] {
-	const end = args.findIndex(({ value }) => value === "--");
-	return args
-		.filter((arg, index) => (end >= 0 && index > end) || !arg.value.startsWith("-"))
-		.map(({ value }) => value);
+interface FlagSpec {
+	short?: string;
+	shortValue?: string;
+	long?: readonly string[];
+	longValue?: readonly string[];
+	counts?: boolean;
+	operands?: (operands: readonly string[]) => boolean;
 }
 
-function optionsAllowed(args: readonly Word[], long: readonly string[], short: string): boolean {
-	for (const { value } of args) {
-		if (value === "--") return true;
+function flagsAllowed(args: readonly Word[], spec: FlagSpec): boolean {
+	const operands: string[] = [];
+	const takeValue = (at: number): boolean => {
+		const value = args[at];
+		return value !== undefined && !value.glob && !value.value.startsWith("-");
+	};
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+		if (!arg || arg.glob) return false;
+		const { value } = arg;
+		if (value === "--") continue;
+		if (value === "-" || !value.startsWith("-")) {
+			operands.push(value);
+			continue;
+		}
 		if (value.startsWith("--")) {
-			const name = value.slice(2).split("=", 1)[0] ?? "";
-			if (long.some((option) => option.startsWith(name))) return false;
-		} else if (value.startsWith("-") && [...value.slice(1)].some((flag) => short.includes(flag))) {
-			return false;
+			const equals = value.indexOf("=");
+			const name = equals < 0 ? value.slice(2) : value.slice(2, equals);
+			if (spec.longValue?.includes(name)) {
+				if (equals < 0 && !takeValue(++i)) return false;
+				continue;
+			}
+			if (!spec.long?.includes(name)) return false;
+			continue;
+		}
+		const flags = value.slice(1);
+		if (spec.counts && /^\d+$/.test(flags)) continue;
+		for (let j = 0; j < flags.length; j++) {
+			const flag = flags[j] ?? "";
+			if (spec.shortValue?.includes(flag)) {
+				if (j === flags.length - 1 && !takeValue(++i)) return false;
+				break;
+			}
+			if (!spec.short?.includes(flag)) return false;
 		}
 	}
-	return true;
+	return spec.operands?.(operands) ?? true;
 }
+
+const flags =
+	(spec: FlagSpec): Check =>
+	(args) =>
+		flagsAllowed(args, spec);
 
 const any: Check = () => true;
 
-function options(long: readonly string[], short = ""): Check {
-	return (args) => !args.some(({ glob }) => glob) && optionsAllowed(args, long, short);
-}
+const RG: FlagSpec = {
+	short: "nNiSswxFlcvoUuH",
+	shortValue: "egtTABCmd",
+	long: [
+		"line-number",
+		"no-line-number",
+		"ignore-case",
+		"smart-case",
+		"case-sensitive",
+		"word-regexp",
+		"line-regexp",
+		"fixed-strings",
+		"files-with-matches",
+		"files-without-match",
+		"count",
+		"invert-match",
+		"only-matching",
+		"multiline",
+		"hidden",
+		"no-ignore",
+		"files",
+		"no-heading",
+		"heading",
+		"with-filename",
+		"no-filename",
+		"follow",
+	],
+	longValue: [
+		"regexp",
+		"glob",
+		"iglob",
+		"type",
+		"type-not",
+		"after-context",
+		"before-context",
+		"context",
+		"max-count",
+		"max-depth",
+		"color",
+	],
+};
 
-function subcommand(allowed: readonly string[]): Check {
-	return (args) => allowed.includes(args[0]?.value ?? "") && !args.some(({ glob }) => glob);
-}
+const SORT: FlagSpec = {
+	short: "nrufhV",
+	shortValue: "kt",
+	long: ["numeric-sort", "reverse", "unique", "ignore-case", "human-numeric-sort", "version-sort"],
+	longValue: ["key", "field-separator"],
+};
 
-const versionOnly: Check = (args) =>
-	args.length === 1 && (args[0]?.value === "--version" || args[0]?.value === "-v");
+const TREE: FlagSpec = {
+	short: "adfC",
+	shortValue: "LIP",
+	long: ["gitignore", "noreport", "dirsfirst"],
+};
 
-const FIND_ACTIONS = new Set([
-	"-delete",
-	"-exec",
-	"-execdir",
-	"-ok",
-	"-okdir",
-	"-fprint",
-	"-fprint0",
-	"-fprintf",
-	"-fls",
+const UNIQ: FlagSpec = {
+	short: "cdiu",
+	long: ["count", "repeated", "ignore-case", "unique"],
+	operands: (operands) => operands.length === 0,
+};
+
+const FIND_FLAGS = new Set([
+	"-L",
+	"-not",
+	"!",
+	"(",
+	")",
+	"-o",
+	"-or",
+	"-a",
+	"-and",
+	"-print",
+	"-print0",
+	"-prune",
+	"-empty",
 ]);
-
-const GIT_READS = new Set([
-	"status",
-	"log",
-	"diff",
-	"show",
-	"blame",
-	"grep",
-	"shortlog",
-	"describe",
-	"rev-parse",
-	"ls-files",
-	"ls-tree",
-	"cat-file",
-	"merge-base",
+const FIND_VALUE_FLAGS = new Set([
+	"-name",
+	"-iname",
+	"-path",
+	"-ipath",
+	"-regex",
+	"-iregex",
+	"-type",
+	"-maxdepth",
+	"-mindepth",
+	"-newer",
+	"-mtime",
+	"-mmin",
+	"-size",
 ]);
-const GIT_DENIED_LONG = [
-	"ext-diff",
-	"textconv",
-	"filters",
-	"output",
-	"open-files-in-pager",
-	"paginate",
-	"upload-pack",
-];
+const SIGNED_NUMBER = /^[-+]?\d+[a-zA-Z]?$/;
+
+const find: Check = (args) => {
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+		if (!arg || arg.glob) return false;
+		if (FIND_VALUE_FLAGS.has(arg.value)) {
+			const value = args[++i];
+			if (!value || value.glob) return false;
+			if (value.value.startsWith("-") && !SIGNED_NUMBER.test(value.value)) return false;
+			continue;
+		}
+		if (arg.value.startsWith("-") && !FIND_FLAGS.has(arg.value)) return false;
+	}
+	return true;
+};
+
+const GIT_FORMAT = ["format", "pretty", "date"];
+const GIT_SUBCOMMANDS: Readonly<Record<string, FlagSpec>> = {
+	status: {
+		short: "sb",
+		long: ["short", "branch", "porcelain", "long", "ignored"],
+		longValue: ["untracked-files"],
+	},
+	log: {
+		short: "p",
+		shortValue: "n",
+		counts: true,
+		long: [
+			"oneline",
+			"stat",
+			"shortstat",
+			"name-only",
+			"name-status",
+			"patch",
+			"graph",
+			"decorate",
+			"all",
+			"reverse",
+			"follow",
+			"no-merges",
+			"merges",
+			"first-parent",
+			"abbrev-commit",
+			"no-color",
+		],
+		longValue: [...GIT_FORMAT, "max-count", "since", "until", "after", "before", "author", "grep"],
+	},
+	diff: {
+		short: "w",
+		shortValue: "U",
+		long: [
+			"stat",
+			"shortstat",
+			"numstat",
+			"name-only",
+			"name-status",
+			"cached",
+			"staged",
+			"ignore-all-space",
+			"no-color",
+			"word-diff",
+		],
+		longValue: ["unified"],
+	},
+	show: {
+		short: "s",
+		long: ["stat", "name-only", "name-status", "oneline", "no-patch", "no-color", "abbrev-commit"],
+		longValue: GIT_FORMAT,
+	},
+	blame: { short: "ws", shortValue: "L" },
+	grep: {
+		short: "niwvlcFEIhH",
+		shortValue: "eABC",
+		long: [
+			"line-number",
+			"ignore-case",
+			"word-regexp",
+			"invert-match",
+			"files-with-matches",
+			"count",
+			"fixed-strings",
+			"extended-regexp",
+			"cached",
+			"name-only",
+		],
+		longValue: ["max-depth"],
+	},
+	"ls-files": {
+		short: "comd",
+		long: ["cached", "others", "modified", "deleted", "exclude-standard"],
+	},
+	"rev-parse": {
+		long: ["abbrev-ref", "short", "show-toplevel", "is-inside-work-tree", "verify"],
+	},
+};
 const GIT_BRANCH_LISTING = new Set([
 	"-a",
 	"-r",
@@ -155,16 +328,7 @@ const GIT_BRANCH_LISTING = new Set([
 	"--show-current",
 	"--verbose",
 ]);
-const GIT_CONFIG_READS = new Set(["--get", "--get-all", "--get-regexp", "--list", "-l"]);
-const GIT_CONFIG_WRITES = [
-	"add",
-	"unset",
-	"unset-all",
-	"replace-all",
-	"rename-section",
-	"remove-section",
-	"edit",
-];
+const GIT_CONFIG_READS = new Set(["--get", "--get-all", "--list", "-l"]);
 
 const git: Check = (args) => {
 	if (args.some(({ glob }) => glob)) return false;
@@ -172,19 +336,19 @@ const git: Check = (args) => {
 	while (args[at]?.value === "--no-pager" || args[at]?.value === "-P") at++;
 	const command = args[at]?.value ?? "";
 	const rest = args.slice(at + 1);
-	if (GIT_READS.has(command)) return optionsAllowed(rest, GIT_DENIED_LONG, "O");
-	if (command === "branch") return rest.every(({ value }) => GIT_BRANCH_LISTING.has(value));
+	const values = rest.map(({ value }) => value);
+	const spec = Object.hasOwn(GIT_SUBCOMMANDS, command) ? GIT_SUBCOMMANDS[command] : undefined;
+	if (spec) return flagsAllowed(rest, spec);
+	if (command === "branch") return values.every((value) => GIT_BRANCH_LISTING.has(value));
 	if (command === "remote") {
-		const [first, second, ...extra] = rest.map(({ value }) => value);
+		const [first, second, ...extra] = values;
 		if (first === undefined) return true;
 		if (first === "-v" || first === "--verbose") return second === undefined;
 		return first === "get-url" && !!second && !second.startsWith("-") && extra.length === 0;
 	}
 	if (command === "config") {
-		return (
-			GIT_CONFIG_READS.has(rest[0]?.value ?? "") &&
-			optionsAllowed(rest.slice(1), GIT_CONFIG_WRITES, "e")
-		);
+		const [first, ...keys] = values;
+		return GIT_CONFIG_READS.has(first ?? "") && keys.every((key) => !key.startsWith("-"));
 	}
 	return false;
 };
@@ -195,7 +359,6 @@ const RULES: Readonly<Record<string, Check>> = {
 	tail: any,
 	grep: any,
 	ls: any,
-	eza: any,
 	pwd: any,
 	echo: any,
 	printf: any,
@@ -205,35 +368,17 @@ const RULES: Readonly<Record<string, Check>> = {
 	du: any,
 	df: any,
 	which: any,
-	whereis: any,
-	type: any,
 	printenv: any,
 	uname: any,
 	whoami: any,
-	id: any,
-	cal: any,
-	uptime: any,
-	ps: any,
-	free: any,
 	jq: any,
 	env: (args) => args.length === 0,
-	uniq: (args) => !args.some(({ glob }) => glob) && operands(args).length <= 1,
-	rg: options(["pre", "hostname-bin"]),
-	fd: options(["exec", "exec-batch"], "xX"),
-	sort: options(["output", "compress-program"], "o"),
-	date: (args) =>
-		options(["set"], "s")(args) && operands(args).every((operand) => operand.startsWith("+")),
-	tree: options([], "o"),
-	file: options(["compile"], "C"),
-	bat: options(["pager"]),
-	find: (args) => !args.some(({ glob, value }) => glob || FIND_ACTIONS.has(value)),
+	uniq: flags(UNIQ),
+	sort: flags(SORT),
+	tree: flags(TREE),
+	rg: flags(RG),
+	find,
 	git,
-	npm: subcommand(["ls", "list", "view", "info", "outdated"]),
-	yarn: subcommand(["list", "info", "why"]),
-	node: versionOnly,
-	python: versionOnly,
-	python3: versionOnly,
-	bun: versionOnly,
 };
 
 function stageAllowed([command, ...args]: readonly Word[]): boolean {

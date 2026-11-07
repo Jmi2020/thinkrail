@@ -47,7 +47,7 @@ export function ExitPlanModeCard({
 }: ToolRenderProps) {
 	const t = useT();
 	const [feedback, setFeedback] = useState("");
-	const [sent, setSent] = useState(false);
+	const [sent, setSent] = useState<"approve" | "keep" | null>(null);
 	const plan = typeof args.plan === "string" ? args.plan : "";
 	const decision = readPlanDecision(interaction?.state.response) ?? readPlanDecision(result);
 	const superseded = interaction?.state.superseded ?? false;
@@ -58,9 +58,9 @@ export function ExitPlanModeCard({
 	const respond = (approved: boolean) => {
 		if (!interaction || !canRespond || sent) return;
 		const note = feedback.trim();
-		setSent(true);
+		setSent(approved ? "approve" : "keep");
 		interaction.respond(note ? { approved, feedback: note } : { approved }).catch(() => {
-			setSent(false);
+			setSent(null);
 		});
 	};
 
@@ -112,7 +112,7 @@ export function ExitPlanModeCard({
 							aria-label={t("planMode.card.feedbackLabel")}
 							placeholder={t("planMode.card.feedbackPlaceholder")}
 							value={feedback}
-							disabled={sent}
+							disabled={sent !== null}
 							rows={2}
 							onChange={(event) => setFeedback(event.target.value)}
 						/>
@@ -121,7 +121,8 @@ export function ExitPlanModeCard({
 								variant="outline"
 								size="m"
 								data-testid="exit-plan-mode-keep"
-								disabled={sent}
+								disabled={sent !== null}
+								loading={sent === "keep"}
 								onClick={() => respond(false)}
 							>
 								{t("planMode.card.keepPlanning")}
@@ -130,8 +131,8 @@ export function ExitPlanModeCard({
 								variant="primary"
 								size="m"
 								data-testid="exit-plan-mode-approve"
-								disabled={sent}
-								loading={sent}
+								disabled={sent !== null}
+								loading={sent === "approve"}
 								onClick={() => respond(true)}
 							>
 								{t("planMode.card.approve")}

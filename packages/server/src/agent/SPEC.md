@@ -2168,13 +2168,15 @@ A per-chat read-only mode ([[submodule-server-agent-plan-mode]] owns the gate's 
   so children without extensions are read-only too.
 - **`exit_plan_mode` activation** follows the `request_review` shape: present in the active set exactly
   while plan mode is on, applied at registration, after each resource reload, and idle-sync /
-  streaming-deferred to `agent_settled` on every change (`planModeToolRefreshPending`). It runs after the
-  registry reconciliation and never re-adds a tool whose extension is switched off. Edit and write are
+  streaming-deferred to `agent_settled` on every change (`planModeToolRefreshPending`). It runs at the end
+  of every registry reconciliation (`applyExtensionTools` — so re-enabling the plan-mode extension never
+  restores the tool while plan mode is off) and never re-adds a tool whose extension is switched off. Edit and write are
   never removed: an approval arrives mid-run, and a mid-run tool-set change would wait for the run to
   settle, so the gate is the only enforcement.
 - **Approval.** `respondToTool` turns plan mode off when it accepts an approving response to an
   `exit_plan_mode` call (`approvesPlan`): on the live path synchronously after the mailbox accepts it and
-  before the tool's `execute` resumes, on the late path before the response's turn starts. The agent
+  before the tool's `execute` resumes, on the late path once the response's delivery is admitted and
+  before its turn starts. The agent
   therefore acts on "approved" with the gate already open, in the same run, and the plan's todos land in
   the Plan pane through the ordinary `todo_write` path. Keep planning leaves the flag on.
 

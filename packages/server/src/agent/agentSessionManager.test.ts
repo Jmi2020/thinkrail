@@ -4888,13 +4888,46 @@ test("approving the plan opens the gate in the same run; exit_plan_mode leaves t
 		fauxA.setResponses([
 			(context) =>
 				fauxAssistantMessage(
-					toolNames(context).includes("exit_plan_mode") ? "EXIT_STILL_ACTIVE" : "EXIT_GONE",
+					toolNames(context).includes("exit_plan_mode") ||
+						getCurrentSystemPrompt(context.messages).includes("Plan mode is on")
+						? "PLAN_MODE_LINGERS"
+						: "PLAN_MODE_GONE",
 				),
 		]);
 		await promptSession(sessionId, "Anything left?");
-		expect(seen(sessionId)).toContain("EXIT_GONE");
+		expect(seen(sessionId)).toContain("PLAN_MODE_GONE");
 	} finally {
 		await removeSession(sessionId);
+	}
+});
+
+test("re-enabling the plan-mode extension never brings exit_plan_mode back while plan mode is off", async () => {
+	let disabled = new Set<string>();
+	setDisabledExtensionsResolver(() => disabled);
+	const cwd = tmpCwd("trpi-plan-ext-toggle-");
+	const session = await createSession({
+		cwd,
+		workspaceId: "ws-plan-ext-toggle",
+		model: toWireModel(fauxA.getModel()),
+	});
+	try {
+		setSessionPlanMode(session.sessionId, true);
+		disabled = new Set(["plan-mode"]);
+		refreshExtensionTools();
+		setSessionPlanMode(session.sessionId, false);
+		disabled = new Set();
+		refreshExtensionTools();
+		fauxA.setResponses([
+			(context) =>
+				fauxAssistantMessage(
+					toolNames(context).includes("exit_plan_mode") ? "EXIT_RESTORED" : "EXIT_WITHHELD",
+				),
+		]);
+		await promptSession(session.sessionId, "Check the tools.");
+		expect(seen(session.sessionId)).toContain("EXIT_WITHHELD");
+	} finally {
+		setDisabledExtensionsResolver(() => new Set());
+		await removeSession(session.sessionId);
 	}
 });
 

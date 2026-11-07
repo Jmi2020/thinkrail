@@ -28,6 +28,9 @@ const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 	"get_search_content",
 	"get_subagent_result",
 	"set_title",
+	"list_mcp_resources",
+	"list_mcp_resource_templates",
+	"read_mcp_resource",
 	"Agent",
 	EXIT_PLAN_MODE_TOOL_NAME,
 ]);

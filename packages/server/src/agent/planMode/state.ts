@@ -13,10 +13,8 @@ export function planModeOf(entries: readonly SessionEntry[]): boolean {
 }
 
 export function approvesPlan(toolName: string, response: unknown): boolean {
-	return (
-		toolName === EXIT_PLAN_MODE_TOOL_NAME &&
-		typeof response === "object" &&
-		response !== null &&
-		(response as { approved?: unknown }).approved === true
-	);
+	if (toolName !== EXIT_PLAN_MODE_TOOL_NAME || typeof response !== "object" || response === null)
+		return false;
+	const { approved, feedback } = response as { approved?: unknown; feedback?: unknown };
+	return approved === true && (feedback === undefined || typeof feedback === "string");
 }

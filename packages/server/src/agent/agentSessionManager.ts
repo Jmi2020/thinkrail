@@ -899,6 +899,7 @@ function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
 	if (kept.length !== active.length || restored.length > 0) {
 		session.setActiveToolsByName([...kept, ...restored]);
 	}
+	applyPlanModeTool(entry);
 	if (!allowReload || entry.reloadRunning) return;
 	if (
 		enabledExtensionMissing(session, disabled) ||
@@ -1178,7 +1179,6 @@ function runGatedReload(entry: Entry): Promise<void> {
 				applyExtensionTools(entry, {
 					allowReload: entry.reloadPolicyGeneration !== extensionPolicy.generation,
 				});
-				applyPlanModeTool(entry);
 				entry.commands.flushCompletions();
 				entry.subagents.flushCompletions();
 				publishEntryState(entry);
@@ -1552,7 +1552,6 @@ async function registerSession(
 	applySpecTools(prepared.entry);
 	activateRegistryTools(prepared.entry);
 	applyExtensionTools(prepared.entry);
-	applyPlanModeTool(prepared.entry);
 	restartMcpStatus(session.sessionId);
 	commands.flushCompletions();
 	subagents.flushCompletions();
@@ -2450,9 +2449,9 @@ export async function respondToTool(
 		throw new Error(`${RESPONDABILITY_ERRORS.not_awaiting}: ${toolCallId}`);
 	}
 	const content = describeToolResponse(verdict.toolName, verdict.args, response, interactive);
-	if (approvesPlan(verdict.toolName, response)) setSessionPlanMode(sessionId, false);
 	const release = admitPreflight(entry);
 	try {
+		if (approvesPlan(verdict.toolName, response)) setSessionPlanMode(sessionId, false);
 		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {
 			triggerTurn: true,
 		});

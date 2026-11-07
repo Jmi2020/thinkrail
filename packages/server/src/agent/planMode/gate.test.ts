@@ -14,6 +14,8 @@ describe("planModeAllows", () => {
 		["web_search", {}],
 		["Agent", {}],
 		["exit_plan_mode", {}],
+		["read_mcp_resource", {}],
+		["list_mcp_resources", {}],
 		["bash", { command: "git status" }],
 		["background_command", { action: "start", command: "rg TODO" }],
 		["background_command", { action: "output", id: "1" }],
@@ -75,6 +77,7 @@ describe("approvesPlan", () => {
 		expect(approvesPlan("exit_plan_mode", { approved: true, feedback: "add tests" })).toBe(true);
 		expect(approvesPlan("exit_plan_mode", { approved: false, feedback: "more" })).toBe(false);
 		expect(approvesPlan("exit_plan_mode", null)).toBe(false);
+		expect(approvesPlan("exit_plan_mode", { approved: true, feedback: 1 })).toBe(false);
 		expect(approvesPlan("ask_user_question", { approved: true })).toBe(false);
 	});
 });
