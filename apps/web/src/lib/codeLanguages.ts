@@ -170,8 +170,14 @@ export const CODE_LANGUAGES: readonly CodeLanguage[] = [
 	{
 		id: "ini",
 		comments: { line: ";" },
-		extensions: [".properties", ".gitconfig", ".editorconfig"],
-		aliases: ["INI", "properties"],
+		extensions: [".gitconfig", ".editorconfig"],
+		aliases: ["INI"],
+	},
+	{
+		id: "properties",
+		comments: HASH_COMMENTS,
+		extensions: [],
+		aliases: ["properties"],
 	},
 	{
 		id: "diff",
