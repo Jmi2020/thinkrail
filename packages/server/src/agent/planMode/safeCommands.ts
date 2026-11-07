@@ -5,7 +5,7 @@ interface Word {
 
 type Check = (args: readonly Word[]) => boolean;
 
-const META = new Set([";", "&", "<", ">", "(", ")", "`", "$", "{", "}", "\n", "\r"]);
+const META = new Set([";", "&", "<", ">", "(", ")", "`", "$", "{", "}"]);
 const DOUBLE_QUOTE_ESCAPES = new Set(['"', "\\"]);
 
 function parsePipeline(command: string): Word[][] | null {
@@ -33,15 +33,16 @@ function parsePipeline(command: string): Word[][] | null {
 			i = close;
 			continue;
 		}
+		if (char > "\u007f") return null;
 		if (char === '"') {
 			let text = "";
 			let j = i + 1;
 			for (; j < command.length && command[j] !== '"'; j++) {
 				const inner = command[j] ?? "";
-				if (inner === "$" || inner === "`") return null;
+				if (inner === "$" || inner === "`" || inner > "\u007f") return null;
 				if (inner === "\\") {
 					const next = command[j + 1];
-					if (next === undefined || next === "\n" || next === "$" || next === "`") return null;
+					if (next === undefined || next === "$" || next === "`") return null;
 					if (DOUBLE_QUOTE_ESCAPES.has(next)) {
 						text += next;
 						j++;
@@ -57,7 +58,7 @@ function parsePipeline(command: string): Word[][] | null {
 		}
 		if (char === "\\") {
 			const next = command[i + 1];
-			if (next === undefined || next === "\n" || next === "\r") return null;
+			if (next === undefined || next > "\u007f") return null;
 			append(next);
 			i++;
 			continue;
@@ -242,8 +243,7 @@ const GIT_FORMAT = ["format", "pretty", "date"];
 const GIT_SUBCOMMANDS: Readonly<Record<string, FlagSpec>> = {
 	status: {
 		short: "sb",
-		long: ["short", "branch", "porcelain", "long", "ignored"],
-		longValue: ["untracked-files"],
+		long: ["short", "branch", "porcelain", "long", "ignored", "untracked-files"],
 	},
 	log: {
 		short: "p",
@@ -266,12 +266,12 @@ const GIT_SUBCOMMANDS: Readonly<Record<string, FlagSpec>> = {
 			"first-parent",
 			"abbrev-commit",
 			"no-color",
+			...GIT_FORMAT,
 		],
-		longValue: [...GIT_FORMAT, "max-count", "since", "until", "after", "before", "author", "grep"],
+		longValue: ["max-count", "since", "until", "after", "before", "author", "grep"],
 	},
 	diff: {
 		short: "w",
-		shortValue: "U",
 		long: [
 			"stat",
 			"shortstat",
@@ -283,13 +283,21 @@ const GIT_SUBCOMMANDS: Readonly<Record<string, FlagSpec>> = {
 			"ignore-all-space",
 			"no-color",
 			"word-diff",
+			"unified",
 		],
-		longValue: ["unified"],
 	},
 	show: {
 		short: "s",
-		long: ["stat", "name-only", "name-status", "oneline", "no-patch", "no-color", "abbrev-commit"],
-		longValue: GIT_FORMAT,
+		long: [
+			"stat",
+			"name-only",
+			"name-status",
+			"oneline",
+			"no-patch",
+			"no-color",
+			"abbrev-commit",
+			...GIT_FORMAT,
+		],
 	},
 	blame: { short: "ws", shortValue: "L" },
 	grep: {
@@ -384,6 +392,15 @@ function stageAllowed([command, ...args]: readonly Word[]): boolean {
 	return RULES[command.value]?.(args) ?? false;
 }
 
+function hasControlCharacter(command: string): boolean {
+	for (let i = 0; i < command.length; i++) {
+		const code = command.charCodeAt(i);
+		if ((code < 0x20 && code !== 0x09) || (code >= 0x7f && code <= 0x9f)) return true;
+	}
+	return false;
+}
+
 export function isSafeCommand(command: string): boolean {
-	return parsePipeline(command.trim())?.every(stageAllowed) ?? false;
+	if (hasControlCharacter(command)) return false;
+	return parsePipeline(command)?.every(stageAllowed) ?? false;
 }

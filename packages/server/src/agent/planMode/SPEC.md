@@ -50,7 +50,13 @@ card are the plan-mode extension ([[module-ext-plan-mode]]).
   an approval arrives mid-run, so the gate is the only enforcement.
 - **`isSafeCommand`** gates `bash` and `background_command start`. It is a small, explicit allowlist, and
   everything it does not name is denied:
-  - **Parse first.** A shell-word tokenizer (single and double quotes, backslash escapes) turns the
+  - **Bytes first.** Any control character except tab — U+0000–U+0008, U+000A–U+001F (so CR, LF, VT,
+    FF), U+007F and C1 U+0080–U+009F — anywhere in the command, quoted or not, refuses it: bash drops NUL
+    bytes when it reads a command from stdin (pi's transport for the WSL launcher), which would turn a
+    quoted `;` live. Any non-ASCII character outside single quotes refuses it too: in legacy multibyte
+    locales (SJIS, GBK, GB18030, Big5) bash folds a following backslash into the character, so an escaped
+    `\;` or a closing `"` goes live. Single-quoted text may hold non-ASCII (`'` is never a trail byte).
+  - **Parse.** A shell-word tokenizer (single and double quotes, backslash escapes) turns the
     command into argv per pipeline stage; anything it cannot parse confidently is refused. Refused
     metasyntax: `;`, `&`, `&&`, `||`, `|&`, newlines, backticks, any `$` outside single quotes (command,
     process and parameter substitution), `<(` / `>(`, every redirection (`>`, `>>`, `<`, `2>`, `&>`, heredocs),
@@ -74,8 +80,8 @@ card are the plan-mode extension ([[module-ext-plan-mode]]).
     checked, so an option smuggled behind `--` (or used as another option's value, `sort -T -- -o`) is
     refused. A value an option consumes may not start with `-`.
     - `rg`: `-n -N -i -S -s -w -x -F -l -c -v -o -U -u -H`, `-e -g -t -T -A -B -C -m -d` with a value, and
-      their long forms plus `--hidden --no-ignore --files --heading --no-heading --follow`, and `--color`
-      with a value. No
+      their long forms plus `--iglob` (valued), `--files-without-match`, `--no-filename`, `--hidden
+      --no-ignore --files --heading --no-heading --follow`, and `--color` with a value. No
       `--pre`, `--pre-glob`, `-z`/`--search-zip`, `-f`, `--hostname-bin`.
     - `sort`: `-n -r -u -f -h -V`, `-k`/`-t` with a value (and their long forms). No `-o`, `-T`,
       `--compress-program`, `--files0-from`.
@@ -88,7 +94,8 @@ card are the plan-mode extension ([[module-ext-plan-mode]]).
       `-execdir`, `-ok`, `-okdir`, `-fprint`, `-fprint0`, `-fprintf`, `-fls`, …).
     - `git`: no global option except `--no-pager`/`-P`; `status`, `log`, `diff`, `show`, `blame`, `grep`,
       `ls-files` and `rev-parse` each with their own short flag list (formats, stats, `--cached`, line
-      ranges, `-e` patterns …; never `--output`, `--ext-diff`, `--textconv`, `-O`/`--open-files-in-pager`);
+      ranges, `-e` patterns …; git's optional-argument options — `--format`/`--pretty`/`--date`,
+      `--unified`, `--untracked-files` — are accepted only with an attached `=value`, as git parses them; never `--output`, `--ext-diff`, `--textconv`, `-O`/`--open-files-in-pager`);
       `branch` only in its listing forms; `remote` only bare, `-v` or `get-url <name>`; `config` only
       `--get`/`--get-all`/`--list`/`-l`. Every other subcommand is denied.
   - **Not allowlisted:** every runtime, interpreter and package manager (`node`, `python`, `python3`, `bun`,
@@ -112,6 +119,17 @@ sandbox: the bash rules are an allowlist of argv shapes, not an isolation bounda
 against an adversarial model, a hostile repository configuration (git config and attributes can run
 programs for some read commands), or a read-only command given an output-file operand the rules do not
 model. Real isolation belongs to the host's permission and trust layers.
+
+Known limitations, by environment (documented, not gated):
+- a `grep` that resolves to **ugrep** has `--filter`/`--pager` (run programs) and `--save-config` (writes);
+  the free-reader rule assumes GNU, BSD or BusyBox grep;
+- on Windows, an MSYS2/Cygwin bash that resolves `sort` to `C:\Windows\System32\sort.exe` would honour
+  `sort //O target src` (the `/O` is an operand to the gate); Git for Windows' bash puts `/usr/bin` first;
+- a non-bash `shellPath` such as **fish** parses differently (`\'` escapes inside single quotes); the
+  tokenizer models bash only, and `shellCommandPrefix` / `BASH_ENV` can change what a command means;
+- **unbounded output** (`cat /dev/zero`, `tail -f`) streams into pi's uncapped output file until the run is
+  stopped;
+- `git status` refreshes and **rewrites `.git/index`** (stat data) — expected for the read the brief requires.
 
 ## Why the gate is core, not the extension's
 
