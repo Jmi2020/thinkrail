@@ -1100,7 +1100,11 @@ run in a **`webkit` Playwright project**: the macOS desktop
 is the system WKWebView, whose Tab skips buttons without an explicit `tabindex` (the regression this lane
 exists for). CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
 Linux WebKit may not reproduce the macOS Tab rule,
-so the card's markup guard (every control an explicit tab stop) is the platform-independent net. A development
+so the card's markup guard (every control an explicit tab stop) is the platform-independent net. Single
+tests elsewhere opt into a second WebKit project, **`webkit-tagged`**, with the `@webkit` tag (Playwright
+`grep`), so a feature that depends on engine behaviour (editing keys, drag and drop, modifier clicks) is
+checked on WebKit without moving its whole spec file into the `webkit` project. Playwright WebKit is the same
+engine family as WKWebView, not the app's web view itself. A development
 host without WebKit's system libraries runs the lane in the matching
 `mcr.microsoft.com/playwright:v<version>-noble` image with the worktree mounted at its own path, a Linux `bun`
 release binary, `--network host` (the container's `localhost` resolves to `::1` first, which the wire fixture
