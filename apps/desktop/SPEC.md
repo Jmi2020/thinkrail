@@ -419,12 +419,17 @@ claims the drop, so WebKit, the page's `drop` event and text, link and in-app dr
   first path beyond that (`truncated`). It counts `file:` URIs that name no local path (another host, since only an
   empty host or `localhost` counts, or a non-UTF-8 name) as `skipped`. An in-app drag, such as the Files-tree drag,
   is skipped whole.
-- When that drag drops, the wrapper emits the `file-drop` webview event `{ paths, skipped, truncated, x, y }` if it
-  found a path or a skipped entry. The point is the widget's logical drop point divided by the page zoom, rounded:
-  CSS pixels in the webview's viewport.
-- Only the native layer emits `file-drop`. Electrobun's page-side event bridges (`__electrobunEventBridge`,
-  `__electrobunInternalBridge`) reach the same event dispatch, so the patch's `parseWebviewEventBridgeMessage` refuses
-  that name: page script cannot forge a drop.
+- When that drag drops, the wrapper reports `{ paths, skipped, truncated, x, y }` if it found a path or a skipped
+  entry. The point is the widget's logical drop point divided by the page zoom, rounded: CSS pixels in the webview's
+  viewport.
+- The report goes through its own Linux-only native callback, `setWebviewFileDropHandler`. The patched Bun SDK
+  registers that callback and emits the `file-drop` webview event from it. The shared webview event handler is not
+  used, because page script can post any event name to it:
+  - through `__electrobunEventBridge` and `__electrobunInternalBridge`;
+  - through ElectrobunCore's stored webview events (`dispatchStoredWebviewEvent`), which skip the SDK's own parsing.
+
+  That handler's event map has no `file-drop`, so page script cannot forge a drop. The patch's
+  `file-drop-channel.test.ts` pins this.
 - A drag released before WebKit's data request is answered reports nothing. GTK delivers the late `text/uri-list`
   after `drag-drop`, if at all; the wrapper keeps it until the next drag's list or drop releases it. WebKit's own drop
   of that gesture is unaffected.

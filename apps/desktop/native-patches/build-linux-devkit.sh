@@ -45,7 +45,7 @@ if [ "$(git -C "$src" rev-parse HEAD)" != "$electrobun_commit" ]; then
 fi
 git -C "$src" reset --quiet --hard
 git -C "$src" clean -fdq
-git -C "$src" apply "$patch"
+git -C "$src" apply --index "$patch"
 
 cef_dir="$vendors/cef-$cef_version-$cef_arch"
 if [ ! -d "$cef_dir/include" ]; then
@@ -81,13 +81,13 @@ for unit in nativeWrapper wayland_screen_capture wayland_pipewire_capture; do
 	objects+=("$build/$unit.o")
 done
 g++ -shared -o "$build/libNativeWrapper.so" "${objects[@]}" "$release/libasar.so" "${gtk_libs[@]}" -ldl -lpthread
-g++ -std=c++17 -o "$build/file-drop-test" "$native/shared/file_drop_test.cpp"
+g++ -std=c++20 -o "$build/file-drop-test" "$native/shared/file_drop_test.cpp"
 "$build/file-drop-test"
 
 rm -rf "$out"
 cp -a "$release" "$out"
 install -m 0755 "$build/libNativeWrapper.so" "$out/libNativeWrapper.so"
-git -C "$src" diff --name-only -- package/src/sdks | while read -r file; do
+git -C "$src" diff --cached --name-only -- package/src/sdks package/src/shared | while read -r file; do
 	cp "$src/$file" "$out/api/${file#package/src/}"
 done
 echo "HUTCH_ELECTROBUN_DEVKIT_ROOT=$out"

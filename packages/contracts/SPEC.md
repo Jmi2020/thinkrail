@@ -962,8 +962,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `oversized` (an image past that budget), `unreadable`, or nothing. The drop bridge's one action
   `readDroppedPaths()` takes no argument, so the page never names a path or pasteboard; the shell decides
   what it can read and the page decides whether the answer belongs to its drop. A pushed `NativeFileDrop`
-  comes from the shell alone (the patched Electrobun's page-side event bridges refuse `file-drop`,
-  [[module-desktop]]); the page decides which of its views, if any, lies under the point. A browser
+  comes from the shell alone: the patched Electrobun delivers drops through a native-only callback that page
+  script cannot reach ([[module-desktop]]). The page decides which of its views, if any, lies under the point.
+  A browser
   connection has none of these bridges and renders none of their affordances.
 - **quitConfirmation.ts** — the single home of the quit-confirmation gesture shared by the desktop main
   process (macOS Cmd+Q, key state polled through CoreGraphics) and the web shell (Linux Ctrl+Q, key state
