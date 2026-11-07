@@ -761,9 +761,9 @@ test("a tree drop into a tab with a disk conflict edits the draft, keeps the ban
 	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // minedropped.ts\n");
 });
 
-test("an open file accepts only file drags, and inserts a file:// URI list's paths at the drop point", async ({
-	page,
-}) => {
+test("an open file accepts only file drags, and inserts a file:// URI list's paths at the drop point", {
+	tag: "@webkit",
+}, async ({ page }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
 	writeFileSync(join(workspace.worktreePath, "edit.ts"), "const first = 1;\nconst second = 2;\n");

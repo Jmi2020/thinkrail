@@ -1352,9 +1352,9 @@ test("dropping a Files-tree row on the terminal types its quoted absolute path",
 	await expect(visibleTerminal(page).locator(".xterm-helper-textarea")).toBeFocused();
 });
 
-test("the terminal accepts only file drags, and types the quoted paths of a file:// URI list", async ({
-	page,
-}) => {
+test("the terminal accepts only file drags, and types the quoted paths of a file:// URI list", {
+	tag: "@webkit",
+}, async ({ page }) => {
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
 	await waitTerminalReady(page);
@@ -1379,9 +1379,9 @@ test("the terminal accepts only file drags, and types the quoted paths of a file
 	await expect(visibleTerminal(page).locator(".xterm-helper-textarea")).toBeFocused();
 });
 
-test("a file drop the shell resolves pastes only when its basenames match the dropped files", async ({
-	page,
-}) => {
+test("a file drop the shell resolves pastes only when its basenames match the dropped files", {
+	tag: "@webkit",
+}, async ({ page }) => {
 	await page.addInitScript(() => {
 		const answers = [["/tmp/from shell/a b.txt"], ["/tmp/from shell/stale.txt"]];
 		Object.defineProperty(globalThis, "__THINKRAIL_NATIVE_DROP__", {
