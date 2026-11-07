@@ -1,7 +1,8 @@
 import type { Workspace } from "@thinkrail/contracts";
 import { T, useT } from "@thinkrail/locales/react";
-import { isExternalWorkspace, useAppStore, workspaceName } from "../store";
+import { isExternalWorkspace, selectDirtyFileTabCount, useAppStore, workspaceName } from "../store";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { UnsavedFilesNote } from "./UnsavedFilesNote";
 import { removeWorkspace } from "./workspaceActions";
 
 export function RemoveWorkspaceDialog({
@@ -19,6 +20,7 @@ export function RemoveWorkspaceDialog({
 		(s) => s.artifactsByWorkspace[workspace.id]?.artifacts.length ?? 0,
 	);
 	const branch = <span key="branch" className="tr-text-emphasis text-text-default" />;
+	const unsaved = useAppStore((state) => selectDirtyFileTabCount(state, [workspace.id]));
 	return (
 		<ConfirmDialog
 			open={open}
@@ -44,6 +46,7 @@ export function RemoveWorkspaceDialog({
 							{t("panels.removeWorkspace.artifacts", { count: artifactCount })}
 						</span>
 					) : null}
+					<UnsavedFilesNote count={unsaved} />
 				</>
 			}
 			confirmLabel={isExternal ? t("panels.removeWorkspace.confirmExternal") : t("common.remove")}

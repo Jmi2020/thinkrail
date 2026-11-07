@@ -118,6 +118,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 			toast.error(t("panels.fileConflict.reloadFailed", { name: tab.name }));
 		});
 	};
+	const discard = () => useAppStore.getState().closeTab(tab.id, true, true, tab.workspaceId);
 	const overwrite = () => {
 		const conflict = currentEdit(tab)?.conflict;
 		if (conflict) void saveFileTab(tab.workspaceId, tab.id, { expectHash: conflict.diskHash });
@@ -193,6 +194,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 				<FileConflictBanner
 					deleted={tab.edit.conflict.diskHash === null}
 					onReload={reloadFromDisk}
+					onDiscard={discard}
 					onOverwrite={overwrite}
 				/>
 			) : null}

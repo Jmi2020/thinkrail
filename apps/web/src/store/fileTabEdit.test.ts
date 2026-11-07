@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { ResourceMeta } from "@thinkrail/contracts";
 import { type FileTab, useAppStore } from "./appStore";
-import { selectDirtyFileTabIdentities } from "./selectors";
+import { selectDirtyFileTabCount, selectDirtyFileTabIdentities } from "./selectors";
 
 const BASE: ResourceMeta = { hash: "base", byteLength: 5, text: true };
 
@@ -90,4 +90,13 @@ test("a save moves the base and drops the conflict but leaves dirtiness to the e
 test("a conflict needs a dirty tab to attach to", () => {
 	useAppStore.getState().setFileTabConflict("ws", "a", "other");
 	expect(fileTab().edit).toBeUndefined();
+});
+
+test("the dirty file tab count covers only the named workspaces", () => {
+	const { setFileTabDirty } = useAppStore.getState();
+	expect(selectDirtyFileTabCount(useAppStore.getState(), ["ws"])).toBe(0);
+	setFileTabDirty("ws", "a", true);
+	expect(selectDirtyFileTabCount(useAppStore.getState(), ["ws"])).toBe(1);
+	expect(selectDirtyFileTabCount(useAppStore.getState(), ["other"])).toBe(0);
+	expect(selectDirtyFileTabCount(useAppStore.getState(), ["other", "ws"])).toBe(1);
 });

@@ -1,7 +1,14 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
-import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
+import {
+	createWorkspaceViaDialog,
+	openFixtureProject,
+	openWorkspaceMenu,
+	revealFirstProjectWorkspaces,
+	revealWorkbenchTool,
+	worktreeRows,
+} from "./fixtures/app";
 import { asciiPdf, lfsPointer } from "./fixtures/repo";
 
 test("opens a file in a center Monaco tab, focuses on re-open, and closes", async ({ page }) => {
@@ -576,4 +583,89 @@ test("editing keys work in a file tab: word delete, add next occurrence, toggle 
 	await pressEditorShortcut(page, "s");
 	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
 	expect(readFileSync(path, "utf8")).toBe("// bar = 1;\n// bar += 1; // trailing \n");
+});
+
+test("a draft makes leaving the page ask, and Close project and Remove workspace name it", async ({
+	page,
+}) => {
+	const { tab } = await openEditableFile(page, "export const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // draft");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+
+	await revealWorkbenchTool(page, "projects");
+	const dialog = page.getByTestId("confirm-dialog");
+	await page.getByTestId("project-item").first().click({ button: "right" });
+	await page.getByTestId("project-menu-close").click();
+	await expect(dialog.getByTestId("unsaved-files-note")).toHaveText(
+		"1 open file has unsaved changes. Save it first to keep them.",
+	);
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await expect(dialog).toHaveCount(0);
+
+	await openWorkspaceMenu(worktreeRows(page).first());
+	await page.getByTestId("workspace-remove").click();
+	await expect(dialog.getByTestId("unsaved-files-note")).toBeVisible();
+	await dialog.getByRole("button", { name: "Cancel" }).click();
+	await expect(dialog).toHaveCount(0);
+
+	const prompt = page.waitForEvent("dialog");
+	await page.close({ runBeforeUnload: true });
+	const beforeUnload = await prompt;
+	expect(beforeUnload.type()).toBe("beforeunload");
+	await beforeUnload.dismiss();
+	expect(page.isClosed()).toBe(false);
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+
+	const again = page.waitForEvent("dialog");
+	await page.close({ runBeforeUnload: true });
+	await (await again).accept();
+	await expect.poll(() => page.isClosed()).toBe(true);
+});
+
+test("another window opening and closing the same file leaves this window's draft alone", async ({
+	page,
+	context,
+}) => {
+	const { path, tab } = await openEditableFile(page, "export const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // mine");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+
+	const other = await context.newPage();
+	await other.goto("/");
+	await expect(other.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await revealFirstProjectWorkspaces(other);
+	await worktreeRows(other).first().getByRole("button").first().click();
+	await revealWorkbenchTool(other, "files");
+	await other.getByTestId("file-node").filter({ hasText: "edit.ts" }).dblclick();
+	const otherTab = other.getByTestId("editor-tab").filter({ hasText: "edit.ts" });
+	await expect(otherTab).toBeVisible();
+	await expect(otherTab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	await otherTab.hover();
+	await otherTab.getByTestId("editor-tab-close").click();
+	await expect(otherTab).toHaveCount(0);
+	await other.close();
+
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+	await expect(visibleEditor(page)).toContainText("export const value = 1; // mine");
+	await visibleEditor(page).getByText("export const value = 1; // mine", { exact: true }).click();
+	await pressEditorShortcut(page, "s");
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // mine\n");
+});
+
+test("a save after the file was deleted offers Discard instead of Reload", async ({ page }) => {
+	const { path, tab } = await openEditableFile(page, "export const value = 1;\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // mine");
+	rmSync(path);
+	await pressEditorShortcut(page, "s");
+
+	const banner = page.getByTestId("file-conflict-banner");
+	await expect(banner).toContainText("Deleted on disk since you started editing", {
+		timeout: 10_000,
+	});
+	await expect(page.getByTestId("file-conflict-reload")).toHaveCount(0);
+	await page.getByTestId("file-conflict-discard").click();
+	await expect(tab).toHaveCount(0);
+	await expect(page.getByTestId("confirm-dialog")).toHaveCount(0);
+	expect(existsSync(path)).toBe(false);
 });

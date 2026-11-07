@@ -1051,6 +1051,19 @@ export function selectDirtyFileTabIdentities(
 	);
 }
 
+export function selectDirtyFileTabCount(
+	state: { tabsByWorkspace: Record<string, EditorTab[]> },
+	workspaceIds: readonly string[],
+): number {
+	let count = 0;
+	for (const workspaceId of workspaceIds) {
+		for (const tab of state.tabsByWorkspace[workspaceId] ?? []) {
+			if (tab.kind === "file" && tab.edit) count += 1;
+		}
+	}
+	return count;
+}
+
 export function selectAttentionCenterResourceReady(
 	state: CenterResourceCacheState,
 	workspaceId: string,

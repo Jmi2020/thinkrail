@@ -77,6 +77,7 @@ import {
 	selectActiveWorkspace,
 	selectActiveWorkspaceProjectId,
 	selectAutoSettledCounts,
+	selectDirtyFileTabCount,
 	selectProjectIsRunning,
 	selectProjectNeedsAttention,
 	selectRepoProjects,
@@ -116,6 +117,7 @@ import {
 	treeToggleProps,
 	useTreeKeys,
 } from "./treeNavigation";
+import { UnsavedFilesNote } from "./UnsavedFilesNote";
 import { useOpenProject } from "./useOpenProject";
 import { WorkspaceCreationRow } from "./WorkspaceCreation";
 import {
@@ -913,6 +915,12 @@ function ProjectRow({
 	const Folder = isSelected ? RiFolderFill : RiFolderLine;
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [confirmOpen, setConfirmOpen] = useState(false);
+	const unsaved = useAppStore((state) =>
+		selectDirtyFileTabCount(
+			state,
+			(state.workspaces[project.id] ?? []).map((workspace) => workspace.id),
+		),
+	);
 	const openingDialogRef = useRef(false);
 	const closeConfirmedRef = useRef(false);
 	const {
@@ -1130,8 +1138,14 @@ function ProjectRow({
 				open={confirmOpen}
 				onOpenChange={setConfirmOpen}
 				title={t("panels.projectTree.closeTitle", { name: project.name })}
-				description={t("panels.projectTree.closeDescription")}
+				description={
+					<>
+						{t("panels.projectTree.closeDescription")}
+						<UnsavedFilesNote count={unsaved} />
+					</>
+				}
 				confirmLabel={t("panels.projectTree.closeProject")}
+				destructive={unsaved > 0}
 				confirmTestId="confirm-close-project"
 				onConfirm={() => {
 					closeConfirmedRef.current = true;

@@ -15,6 +15,7 @@ import {
 	useCallback,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -42,6 +43,7 @@ import { ArtifactsPanel } from "../panels/ArtifactsPanel";
 import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
+import { keepsUnsavedTab } from "../panels/fileEditSessions";
 import { revealInFileManager } from "../panels/fileTreeActions";
 import { startChatInTab } from "../panels/openChat";
 import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
@@ -470,6 +472,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const deletedSessions = useAppStore((state) => state.deletedSessionsByWorkspace[workspaceId]);
 	const terminalClose = useTerminalClose();
 	const fileClose = useFileTabClose();
+	const closingLocally = useRef(new Set<string>());
 	const dirtyFiles = useAppStore(
 		useShallow((state) => selectDirtyFileTabIdentities(state, workspaceId)),
 	);
@@ -583,11 +586,14 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			}
 			if (current.kind === "chat") {
 				latest.closeChatToHistory(current.sessionId, false, workspaceId, false);
+			} else if (keepsUnsavedTab(current, identity, closingLocally.current)) {
+				latest.openTab(current, "keep", true, { activate: false });
+				toast.info(t("shell.workbench.keptUnsavedTab", { name: current.name }));
 			} else {
 				latest.closeTab(current.id, false, false, workspaceId);
 			}
 		}
-	}, [document, editorTabs, workspaceId]);
+	}, [document, editorTabs, workspaceId, t]);
 
 	const changeAttention = useCallback(
 		(next: LayoutAttention) => {
@@ -1195,6 +1201,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						const latest = useAppStore.getState().layoutDocumentsByWorkspace[workspaceId];
 						const prepared = prepare(latest);
 						const closedIdentity = layoutResourceIdentity(tab);
+						closingLocally.current.add(closedIdentity);
 						void commitWorkspaceLayout(
 							workspaceId,
 							prepared.document,
@@ -1219,7 +1226,8 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 								);
 								releaseClosedTab(workspaceId, tab);
 							})
-							.catch(() => {});
+							.catch(() => {})
+							.finally(() => closingLocally.current.delete(closedIdentity));
 					};
 					const file =
 						tab.kind === "file"

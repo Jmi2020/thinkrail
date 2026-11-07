@@ -3532,19 +3532,37 @@ menu has closed, because a closing menu returns focus to its row; disabled
     save per tab is in flight; a save or Overwrite requested meanwhile runs once after it settles, with the
     latest text.
   - **Conflict** — `FileConflictBanner` (styled like `ProviderWarningBanner`, `file-conflict-banner`) shows
-    while `edit.conflict` is set: "Changed on disk since you started editing" ("Deleted on disk…" when the
-    disk hash is `null`) with **Reload** (`file-conflict-reload`: re-read through the pane's live reader;
-    only a read that succeeds reverts the session to it and clears the dirty state — a failed one keeps the
-    draft and says so in a toast) and **Overwrite** (`file-conflict-overwrite`: `saveFileTab` with
-    `expectHash = conflict.diskHash`, so a third writer in between is still caught). A conflict is set by a
+    while `edit.conflict` is set: "Changed on disk since you started editing" with **Reload**
+    (`file-conflict-reload`: re-read through the pane's live reader; only a read that succeeds reverts the
+    session to it and clears the dirty state — a failed one keeps the draft and says so in a toast) and
+    **Overwrite** (`file-conflict-overwrite`: `saveFileTab` with `expectHash = conflict.diskHash`, so a third
+    writer in between is still caught). When the disk hash is `null` the file is gone, so the banner reads
+    "Deleted on disk…" and offers **Discard** (`file-conflict-discard`: closes the tab and drops the draft;
+    Reload could only fail) next to Overwrite, which recreates the file. A conflict is set by a
     refused save and by a live read whose hash differs from the draft's base, and undoing back to the saved
     text while it shows re-reads the file; a clean tab keeps updating in place exactly as before. Three-way
     merge is a follow-up, not this step.
   - **Close** — **`useFileTabClose()`** mirrors `useTerminalClose()`: the shell's `onRequestClose` hands it a
     file tab, a clean one closes at once, a dirty one opens a destructive `ConfirmDialog` ("Discard unsaved
     changes?", **Discard**, `file-close-discard`) and closes only on confirm, so the X, Delete, the tab menu
-    and Mod+W all ask through the one path. Removing or archiving a workspace, closing a project, quitting
-    and reloading the page do not ask (follow-ups).
+    and Mod+W all ask through the one path.
+  - **Leaving with drafts** — no draft is dropped without a prompt:
+    - While any workspace has a dirty file tab, `initUnsavedChangesGuard()` (`fileEditSessions.ts`, wired
+      in `main.tsx`) keeps a `beforeunload` listener registered, so closing or reloading the browser tab asks
+      first. It is removed as soon as the last draft is saved or discarded, so a clean app never prompts.
+    - The **Remove workspace** dialog (`RemoveWorkspaceDialog`) and the **Close project** confirmation count
+      the dirty file tabs in their scope (`selectDirtyFileTabCount`) and, when there are any, add "N open
+      files have unsaved changes" and turn destructive. Settling a workspace keeps its tabs and drafts, so it
+      does not ask.
+    - Another client cannot close a tab here: the workbench layout is frontend-local (`shell/SPEC.md`), and
+      a draft lives only in this window's retained session, so a second window that opens and closes the
+      same file leaves this draft alone (e2e). The workbench's layout reconciliation, which closes any cached
+      tab that has left this window's layout, still refuses to drop a **dirty** file tab that did not go
+      through the close path: it places the tab back without stealing focus, keeps its retained session
+      (draft and undo) and says so in an info toast. The close path marks its identity as closing locally
+      first, so a confirmed Discard is never undone by that rule.
+    - Quitting the desktop app does not ask yet (its hold-to-quit hint is the only guard); that is a
+      follow-up for the native shell.
   - **Review** — the contract's `dirty` makes the Monaco view refuse new review comments with a "save the
     file" hint, because anchors name lines on disk and a draft has moved them.
 - **Terminal renderer + font measurement.** `TerminalInstance` runs xterm's **default DOM renderer** on

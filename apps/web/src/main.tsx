@@ -15,7 +15,7 @@ import {
 import { initializeFonts } from "./fonts";
 import { useLocaleSync } from "./i18n";
 import { initNavigation } from "./navigation";
-import { initFileEditSessionRelease } from "./panels/fileEditSessions";
+import { initFileEditSessionRelease, initUnsavedChangesGuard } from "./panels/fileEditSessions";
 import { initFilesTreePersistence } from "./panels/filesTreeState";
 import { initPanelSectionCollapsePersistence } from "./panels/panelSectionCollapse";
 import { initProjectExpansionPersistence } from "./panels/projectExpansion";
@@ -55,6 +55,7 @@ initProjectExpansionPersistence();
 initPanelSectionCollapsePersistence();
 initFilesTreePersistence();
 initFileEditSessionRelease();
+initUnsavedChangesGuard();
 initSearchPreferences();
 initDiffWrapPersistence();
 initMarkdownOutlinePersistence();
