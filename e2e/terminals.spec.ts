@@ -1332,9 +1332,9 @@ test("Mod+click reveals a printed folder in Files, again after a collapse, a com
 	await expect(fileTreeRow(page, "file", "mono.woff2")).toBeVisible();
 });
 
-test("dropping a Files-tree row on the terminal types its quoted absolute path", async ({
-	page,
-}) => {
+test("dropping a Files-tree row on the terminal types its quoted absolute path", {
+	tag: "@webkit",
+}, async ({ page }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
 	writeFileSync(join(workspace.worktreePath, "it's here.txt"), "x\n");

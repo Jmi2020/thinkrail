@@ -672,9 +672,9 @@ test("a save after the file was deleted offers Discard instead of Reload", async
 	expect(existsSync(path)).toBe(false);
 });
 
-test("dropping a Files-tree row on an open file inserts its relative path at the drop point and dirties the tab", async ({
-	page,
-}) => {
+test("dropping a Files-tree row on an open file inserts its relative path at the drop point and dirties the tab", {
+	tag: "@webkit",
+}, async ({ page }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
 	writeFileSync(join(workspace.worktreePath, "edit.ts"), "const first = 1;\nconst second = 2;\n");
@@ -698,4 +698,36 @@ test("dropping a Files-tree row on an open file inserts its relative path at the
 
 	await expect(visibleEditor(page)).toContainText("const second = 2;dragged name.ts");
 	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+});
+
+test("a tree drop into a tab with a disk conflict edits the draft, keeps the banner, and Overwrite writes both", {
+	tag: "@webkit",
+}, async ({ page }) => {
+	const { path, tab } = await openEditableFile(page, "export const value = 1;\n");
+	const worktree = join(path, "..");
+	writeFileSync(join(worktree, "dropped.ts"), "export {};\n");
+	await typeAtLineEnd(page, "export const value = 1;", " // mine");
+	writeFileSync(path, "export const value = 'agent';\n");
+	const banner = page.getByTestId("file-conflict-banner");
+	await expect(banner).toBeVisible({ timeout: 10_000 });
+
+	const line = visibleEditor(page).locator(".view-line").filter({ hasText: "// mine" });
+	const surface = visibleEditor(page).locator(".lines-content");
+	const box = await line.boundingBox();
+	const origin = await surface.boundingBox();
+	if (!box || !origin) throw new Error("no line box");
+	await page
+		.getByTestId("file-node")
+		.filter({ hasText: "dropped.ts" })
+		.dragTo(surface, { targetPosition: { x: 600, y: box.y - origin.y + box.height / 2 } });
+
+	await expect(visibleEditor(page)).toContainText("export const value = 1; // minedropped.ts");
+	await expect(banner).toBeVisible();
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+	expect(readFileSync(path, "utf8")).toBe("export const value = 'agent';\n");
+
+	await page.getByTestId("file-conflict-overwrite").click();
+	await expect(banner).toHaveCount(0);
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // minedropped.ts\n");
 });
