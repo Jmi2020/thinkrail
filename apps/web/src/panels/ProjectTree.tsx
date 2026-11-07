@@ -1141,11 +1141,10 @@ function ProjectRow({
 				description={
 					<>
 						{t("panels.projectTree.closeDescription")}
-						<UnsavedFilesNote count={unsaved} />
+						<UnsavedFilesNote count={unsaved} kept />
 					</>
 				}
 				confirmLabel={t("panels.projectTree.closeProject")}
-				destructive={unsaved > 0}
 				confirmTestId="confirm-close-project"
 				onConfirm={() => {
 					closeConfirmedRef.current = true;

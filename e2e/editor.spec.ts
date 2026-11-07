@@ -597,14 +597,16 @@ test("a draft makes leaving the page ask, and Close project and Remove workspace
 	await page.getByTestId("project-item").first().click({ button: "right" });
 	await page.getByTestId("project-menu-close").click();
 	await expect(dialog.getByTestId("unsaved-files-note")).toHaveText(
-		"1 open file has unsaved changes. Save it first to keep them.",
+		"1 open file has unsaved changes. They stay open in the background and come back when you reopen the project.",
 	);
 	await dialog.getByRole("button", { name: "Cancel" }).click();
 	await expect(dialog).toHaveCount(0);
 
 	await openWorkspaceMenu(worktreeRows(page).first());
 	await page.getByTestId("workspace-remove").click();
-	await expect(dialog.getByTestId("unsaved-files-note")).toBeVisible();
+	await expect(dialog.getByTestId("unsaved-files-note")).toHaveText(
+		"1 open file has unsaved changes. Save it first to keep them.",
+	);
 	await dialog.getByRole("button", { name: "Cancel" }).click();
 	await expect(dialog).toHaveCount(0);
 

@@ -3551,9 +3551,11 @@ menu has closed, because a closing menu returns focus to its row; disabled
       in `main.tsx`) keeps a `beforeunload` listener registered, so closing or reloading the browser tab asks
       first. It is removed as soon as the last draft is saved or discarded, so a clean app never prompts.
     - The **Remove workspace** dialog (`RemoveWorkspaceDialog`) and the **Close project** confirmation count
-      the dirty file tabs in their scope (`selectDirtyFileTabCount`) and, when there are any, add "N open
-      files have unsaved changes" and turn destructive. Settling a workspace keeps its tabs and drafts, so it
-      does not ask.
+      the dirty file tabs in their scope (`selectDirtyFileTabCount`) and, when there are any, add a note.
+      Remove turns destructive and says to save first, because the worktree and its drafts are deleted.
+      Close project stays non-destructive and says the changes stay open in the background and return when
+      the project is reopened, because closing a project does not clear its tabs. Settling a workspace keeps
+      its tabs and drafts, so it does not ask.
     - Another client cannot close a tab here: the workbench layout is frontend-local (`shell/SPEC.md`), and
       a draft lives only in this window's retained session, so a second window that opens and closes the
       same file leaves this draft alone (e2e). The workbench's layout reconciliation, which closes any cached

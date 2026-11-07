@@ -1750,6 +1750,8 @@
 	"panels.unplacedReview.commentingUnavailable": "To add a comment, switch to {{renderer}}.",
 	"panels.unplacedReview.showIn": "Show in {{renderer}}",
 	"panels.unplacedReview.title": "Comments not placed in {{renderer}}",
+	"panels.unsavedFiles.keptNote_one": "{{count}} open file has unsaved changes. They stay open in the background and come back when you reopen the project.",
+	"panels.unsavedFiles.keptNote_other": "{{count}} open files have unsaved changes. They stay open in the background and come back when you reopen the project.",
 	"panels.unsavedFiles.note_one": "{{count}} open file has unsaved changes. Save it first to keep them.",
 	"panels.unsavedFiles.note_other": "{{count}} open files have unsaved changes. Save them first to keep them.",
 	"panels.viewedMark.label": "Viewed",
