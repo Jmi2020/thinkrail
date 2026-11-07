@@ -3738,19 +3738,28 @@ menu has closed, because a closing menu returns focus to its row; disabled
   there. Known gap: the held syllable has no on-screen preview until it commits (xterm draws one only
   for `composition*` input); upstream's #5704 adds that inside xterm — revisit when it ships.
 - **Dragging a path from the Files tree.** `FileTree` rows are native HTML5 `draggable`; `dragstart`
-  (`writePathDrag`, `dragPaths.ts`) sets `application/x-thinkrail-path` (JSON `{workspaceId, path, absPath,
-  isDir}`; a compact folder row carries its deepest directory) and `text/plain` (the absolute path, so an
-  external drop target still gets something sensible). Native drag does not clash with `@dnd-kit`, whose
-  sensors are bound only to layout-tab handles and project rows, and a drag suppresses the row's click. Two targets read
-  the payload with `readPathDrag` and accept a *list* of paths, so other sources (OS file drops) reuse them.
-  **Terminal:** the `TerminalInstance` root accepts the drop and pastes `quotePathsForTerminal(absPaths,
-  hostPlatform)` through `term.paste`, i.e. the same `onData` → `terminal.write` path as typing (bracketed
-  paste when the shell enabled it), then focuses the terminal. Paths are single-quoted for POSIX
-  (`'` → `'\''`), single-quoted with `''` for PowerShell when the welcome's `hostPlatform` is `win32`
-  (the host platform, never the browser's), space-separated, with one trailing space. **Editor:** `FilePane`
-  hands the editable Monaco view an `editing.drop` (`accepts(types)`, `text(dataTransfer)`); the text is the
-  workspace-relative path, or the absolute path when the dragged item belongs to another workspace. A
-  read-only view has no `editing`, so it takes no drop.
+  (`writePathDrag`, `dragPaths.ts`) sets `application/x-thinkrail-path` (JSON `{nonce, items: [{workspaceId,
+  path, isDir}]}`; a compact folder row carries its deepest directory) and `text/plain` (the relative
+  path). Native drag does not clash with `@dnd-kit`, whose sensors are bound only to layout-tab handles
+  and project rows, and a drag suppresses the row's click. **Forgery defence:** the custom MIME is honoured only for a drag
+  that started in this document — `writePathDrag` keeps a random nonce in module state (cleared on
+  `dragend`), `hasPathDrag`/`readPathDrag` ignore anything else, and the payload carries no absolute path:
+  `readPathDrag` rebuilds `absPath` from the client store's worktree root for `workspaceId` plus the
+  relative `path`, dropping `..`, absolute and unknown-workspace items. **Unsafe paths:** every path that
+  reaches a target passes `isSafeDropPath`, which refuses C0 controls (CR, LF, ESC, tab…), DEL, C1
+  controls (so `ESC[201~` cannot end a bracketed paste) and, on a Windows host, U+2018–U+201B (PowerShell
+  quote characters); refused paths are skipped and one toast reports the count. **Terminal:** the
+  `TerminalInstance` root accepts the drop and, while the pty is live (an exited or detached terminal
+  refuses quietly), pastes `terminalPathsText(absPaths, hostPlatform)` with `term.paste` — the same
+  `onData` → `terminal.write` path as typing, bracketed when the shell enabled it — then focuses the
+  terminal. Paths are single-quoted for POSIX (`'` → `'\''`), single-quoted with `''` for PowerShell
+  when the welcome's `hostPlatform` is `win32` (the host platform, never the browser's), space-separated,
+  with one trailing space. Known limitation: a Windows host running cmd.exe or Git-Bash still gets
+  PowerShell quoting, since the client does not know which shell the pty runs. **Editor:** `FilePane`
+  hands the editable Monaco view an `editing.drop` (`accepts(types)`, `text(dataTransfer)`); the text
+  comes from `editorPathsText(absPaths, workspaceRoot, platform)`: workspace-relative inside the target
+  workspace's root, absolute otherwise (another workspace, or an OS file). A read-only view has no
+  `editing`, so it takes no drop. Both helpers take absolute paths, so OS file drops reuse them.
 - Heavy deps (Monaco / xterm) load via `React.lazy(() => import())` to stay out of the eager bundle.
   A lazy chunk that fails to load (or a render throw) is contained by the `components/ErrorBoundary` the
   **shell** wraps each region in (see `shell/SPEC.md`), so a single panel degrades instead of blanking the

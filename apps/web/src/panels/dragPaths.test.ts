@@ -2,73 +2,174 @@ import { describe, expect, it } from "bun:test";
 import {
 	absolutePath,
 	editorPathsText,
+	hasPathDrag,
+	isSafeDropPath,
 	PATH_DRAG_MIME,
-	type PathDragItem,
+	type PathDragContext,
 	parsePathDrag,
-	quotePathsForTerminal,
+	readPathDrag,
+	terminalPathsText,
+	writePathDrag,
 } from "./dragPaths";
 
-const item = (over: Partial<PathDragItem> = {}): PathDragItem => ({
-	workspaceId: "w1",
-	path: "src/a b.ts",
-	absPath: "/repo/src/a b.ts",
-	isDir: false,
-	...over,
+const ESC = String.fromCharCode(27);
+
+function fakeTransfer(data: Record<string, string> = {}): DataTransfer {
+	return {
+		setData: (type: string, value: string) => {
+			data[type] = value;
+		},
+		getData: (type: string) => data[type] ?? "",
+		get types() {
+			return Object.keys(data);
+		},
+		effectAllowed: "none",
+	} as unknown as DataTransfer;
+}
+
+const context: PathDragContext = {
+	rootOf: (id) => (id === "w1" ? "/repo/" : id === "w2" ? "/other" : undefined),
+	platform: "linux",
+};
+
+function startDrag(path = "src/a b.ts", workspaceId = "w1") {
+	Reflect.set(globalThis, "document", { addEventListener: () => {} });
+	const transfer = fakeTransfer();
+	writePathDrag(transfer, [{ workspaceId, path, isDir: false }]);
+	return transfer;
+}
+
+describe("isSafeDropPath", () => {
+	it("accepts ordinary paths including spaces and quotes", () => {
+		expect(isSafeDropPath("/repo/it's a b.ts", "linux")).toBe(true);
+	});
+
+	it("rejects bracketed-paste terminators, newlines, tabs, NUL, DEL and C1 controls", () => {
+		for (const bad of [
+			`/r/${ESC}[201~rm`,
+			"/r/a\nb",
+			"/r/a\rb",
+			"/r/a\tb",
+			"/r/a\0b",
+			"/r/a\u007fb",
+			"/r/a\u009bb",
+			"",
+		]) {
+			expect(isSafeDropPath(bad, "linux")).toBe(false);
+		}
+	});
+
+	it("rejects PowerShell smart quotes only on a Windows host", () => {
+		expect(isSafeDropPath("C:\\r\\a\u2018b", "win32")).toBe(false);
+		expect(isSafeDropPath("C:\\r\\a\u201bb", "win32")).toBe(false);
+		expect(isSafeDropPath("/r/a\u2018b", "linux")).toBe(true);
+	});
 });
 
-describe("quotePathsForTerminal", () => {
-	it("single-quotes a POSIX path and adds one trailing space", () => {
-		expect(quotePathsForTerminal(["/repo/a b.ts"], "darwin")).toBe("'/repo/a b.ts' ");
-		expect(quotePathsForTerminal(["/repo/x"], "linux")).toBe("'/repo/x' ");
+describe("terminalPathsText", () => {
+	it("single-quotes POSIX paths with one trailing space", () => {
+		expect(terminalPathsText(["/repo/a b.ts"], "darwin")).toEqual({
+			text: "'/repo/a b.ts' ",
+			refused: 0,
+		});
 	});
 
-	it("escapes an embedded single quote for POSIX", () => {
-		expect(quotePathsForTerminal(["/repo/it's"], "linux")).toBe("'/repo/it'\\''s' ");
-	});
-
-	it("keeps shell metacharacters inert and space-separates several paths", () => {
-		expect(quotePathsForTerminal(["/r/$HOME", "/r/`x`;&"], "linux")).toBe("'/r/$HOME' '/r/`x`;&' ");
+	it("escapes an embedded single quote and keeps metacharacters inert", () => {
+		expect(terminalPathsText(["/r/it's", "/r/$HOME;`x`"], "linux").text).toBe(
+			"'/r/it'\\''s' '/r/$HOME;`x`' ",
+		);
 	});
 
 	it("doubles single quotes for PowerShell on a Windows host", () => {
-		expect(quotePathsForTerminal(["C:\\repo\\it's.ts"], "win32")).toBe("'C:\\repo\\it''s.ts' ");
+		expect(terminalPathsText(["C:\\repo\\it's.ts"], "win32").text).toBe("'C:\\repo\\it''s.ts' ");
 	});
 
-	it("treats an unknown host platform as POSIX and inserts nothing for no paths", () => {
-		expect(quotePathsForTerminal(["/a"], null)).toBe("'/a' ");
-		expect(quotePathsForTerminal([], "linux")).toBe("");
+	it("skips and counts unsafe paths", () => {
+		expect(terminalPathsText(["/ok", `/r/${ESC}[201~`, "/r/a\nb"], "linux")).toEqual({
+			text: "'/ok' ",
+			refused: 2,
+		});
+		expect(terminalPathsText(["/r/a\nb"], null)).toEqual({ text: "", refused: 1 });
 	});
 });
 
 describe("editorPathsText", () => {
-	it("uses the workspace-relative path inside the same workspace", () => {
-		expect(editorPathsText([item()], "w1")).toBe("src/a b.ts");
+	it("is workspace-relative inside the root and absolute outside it", () => {
+		expect(editorPathsText(["/repo/src/a b.ts", "/elsewhere/x.ts"], "/repo", "linux").text).toBe(
+			"src/a b.ts\n/elsewhere/x.ts",
+		);
 	});
 
-	it("uses the absolute path for another workspace's item", () => {
-		expect(editorPathsText([item({ workspaceId: "w2" })], "w1")).toBe("/repo/src/a b.ts");
+	it("does not treat a sibling directory sharing the root prefix as inside", () => {
+		expect(editorPathsText(["/repo-two/x.ts"], "/repo", "linux").text).toBe("/repo-two/x.ts");
 	});
 
-	it("puts each path on its own line", () => {
-		expect(editorPathsText([item(), item({ path: "b.ts" })], "w1")).toBe("src/a b.ts\nb.ts");
+	it("matches a Windows root case-insensitively and writes forward slashes", () => {
+		expect(editorPathsText(["c:\\Repo\\src\\a.ts"], "C:\\repo", "win32").text).toBe("src/a.ts");
+	});
+
+	it("skips and counts unsafe paths", () => {
+		expect(editorPathsText(["/repo/a\nb", "/repo/ok"], "/repo", "linux")).toEqual({
+			text: "ok",
+			refused: 1,
+		});
 	});
 });
 
-describe("parsePathDrag", () => {
-	it("round-trips a payload list and tolerates a single object", () => {
-		expect(parsePathDrag(JSON.stringify([item()]))).toEqual([item()]);
-		expect(parsePathDrag(JSON.stringify(item()))).toEqual([item()]);
+describe("tree drag payload", () => {
+	it("round-trips and rebuilds absPath from the trusted root", () => {
+		const transfer = startDrag();
+		expect(hasPathDrag(transfer.types)).toBe(true);
+		expect(readPathDrag(transfer, context)).toEqual([
+			{ workspaceId: "w1", path: "src/a b.ts", isDir: false, absPath: "/repo/src/a b.ts" },
+		]);
 	});
 
-	it("rejects malformed or foreign data", () => {
-		expect(parsePathDrag("")).toEqual([]);
-		expect(parsePathDrag("not json")).toEqual([]);
-		expect(parsePathDrag(JSON.stringify({ path: 1 }))).toEqual([]);
-		expect(parsePathDrag(JSON.stringify([item(), { nope: true }]))).toEqual([]);
+	it("ignores a forged absPath in the payload", () => {
+		const transfer = startDrag();
+		const real = JSON.parse(transfer.getData(PATH_DRAG_MIME));
+		real.items[0].absPath = "/etc/passwd";
+		transfer.setData(PATH_DRAG_MIME, JSON.stringify(real));
+		expect(readPathDrag(transfer, context)[0]?.absPath).toBe("/repo/src/a b.ts");
 	});
 
-	it("exposes the MIME the tree writes", () => {
-		expect(PATH_DRAG_MIME).toBe("application/x-thinkrail-path");
+	it("ignores a payload whose nonce does not match this document's drag", () => {
+		startDrag();
+		const forged = fakeTransfer({
+			[PATH_DRAG_MIME]: JSON.stringify({
+				nonce: "guess",
+				items: [{ workspaceId: "w1", path: "a", isDir: false }],
+			}),
+		});
+		expect(readPathDrag(forged, context)).toEqual([]);
+	});
+
+	it("ignores a foreign payload when no drag started here", () => {
+		expect(
+			parsePathDrag(
+				JSON.stringify({ nonce: "x", items: [{ workspaceId: "w1", path: "a", isDir: false }] }),
+				null,
+			),
+		).toEqual([]);
+	});
+
+	it("rejects traversal, absolute and unknown-workspace paths", () => {
+		for (const [path, workspaceId] of [
+			["../x", "w1"],
+			["a/../../x", "w1"],
+			["/etc/passwd", "w1"],
+			["C:\\x", "w1"],
+			["a", "nope"],
+		] as const) {
+			expect(readPathDrag(startDrag(path, workspaceId), context)).toEqual([]);
+		}
+	});
+
+	it("rejects malformed data", () => {
+		startDrag();
+		for (const raw of ["", "not json", "[]", JSON.stringify({ nonce: 1 })]) {
+			expect(readPathDrag(fakeTransfer({ [PATH_DRAG_MIME]: raw }), context)).toEqual([]);
+		}
 	});
 });
 

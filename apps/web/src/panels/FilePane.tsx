@@ -23,7 +23,8 @@ import { isPhoneViewport } from "../lib";
 import type { FileTab } from "../store";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { getTransport, supportsFileWrite } from "../transport";
-import { editorPathsText, hasPathDrag, readPathDrag } from "./dragPaths";
+import { editorPathsText, hasPathDrag } from "./dragPaths";
+import { notifyRefusedPaths, pathDragContext, readTreeDrag } from "./dragPathsStore";
 import { FileConflictBanner } from "./FileConflictBanner";
 import { fileEditSessionKey } from "./fileEditSessions";
 import { OpenInBrowserButton, useOpensInBrowser } from "./OpenInBrowserButton";
@@ -105,8 +106,16 @@ export function FilePane({ tab }: { tab: FileTab }) {
 				drop: {
 					accepts: hasPathDrag,
 					text: (dataTransfer) => {
-						const items = readPathDrag(dataTransfer);
-						return items.length > 0 ? editorPathsText(items, tab.workspaceId) : null;
+						const items = readTreeDrag(dataTransfer);
+						if (items.length === 0) return null;
+						const context = pathDragContext();
+						const { text, refused } = editorPathsText(
+							items.map((item) => item.absPath),
+							context.rootOf(tab.workspaceId),
+							context.platform,
+						);
+						notifyRefusedPaths(refused);
+						return text === "" ? null : text;
 					},
 				},
 				dirty: tab.edit !== undefined,

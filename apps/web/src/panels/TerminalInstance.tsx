@@ -20,7 +20,8 @@ import { type QuietScrollEdges, QuietScrollFrame } from "@/components/QuietScrol
 import { copyText, cssColorToHex, hasPlatformModifier, platformFamily } from "@/lib";
 import { SettingsSection, toast, useAppStore } from "../store";
 import { errorText, getTransport, wsErrorCode } from "../transport";
-import { hasPathDrag, quotePathsForTerminal, readPathDrag } from "./dragPaths";
+import { hasPathDrag, terminalPathsText } from "./dragPaths";
+import { notifyRefusedPaths, readTreeDrag } from "./dragPathsStore";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
 import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
@@ -491,8 +492,11 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 	const hostPlatform = useAppStore((s) => s.hostPlatform);
 	const pastePaths = useEffectEvent((absPaths: readonly string[]) => {
 		const term = termRef.current;
-		if (!term || absPaths.length === 0) return;
-		term.paste(quotePathsForTerminal(absPaths, hostPlatform));
+		if (!term || !serverIdRef.current || absPaths.length === 0) return;
+		const { text, refused } = terminalPathsText(absPaths, hostPlatform);
+		notifyRefusedPaths(refused);
+		if (text === "") return;
+		term.paste(text);
 		term.focus();
 	});
 	useEffect(() => {
@@ -504,7 +508,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 			event.dataTransfer.dropEffect = "copy";
 		};
 		const onDrop = (event: DragEvent) => {
-			const items = event.dataTransfer ? readPathDrag(event.dataTransfer) : [];
+			const items = event.dataTransfer ? readTreeDrag(event.dataTransfer) : [];
 			if (items.length === 0) return;
 			event.preventDefault();
 			pastePaths(items.map((item) => item.absPath));

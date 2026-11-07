@@ -1331,6 +1331,8 @@
 	"panels.fileConflict.message": "Changed on disk since you started editing",
 	"panels.fileConflict.overwrite": "Overwrite",
 	"panels.fileConflict.reload": "Reload",
+	"panels.dragPaths.refused_one": "Skipped {{count}} path with control characters",
+	"panels.dragPaths.refused_other": "Skipped {{count}} paths with control characters",
 	"panels.fileConflict.reloadFailed": "Couldn't reload {{name}}",
 	"panels.filePane.resourceView": "Resource view",
 	"panels.filePane.save": "Save",

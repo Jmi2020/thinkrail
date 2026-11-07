@@ -32,7 +32,6 @@ import { statusLetter } from "../chat/planView";
 import { fileName, firstClickOnly } from "../lib";
 import {
 	selectFilesTreeView,
-	selectWorkspaceById,
 	selectWorkspaceIsRunning,
 	supportsArtifacts,
 	type TabIntent,
@@ -41,7 +40,7 @@ import {
 import { getTransport } from "../transport";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { type ChangeMarks, statusMarkClass } from "./changesModel";
-import { absolutePath, writePathDrag } from "./dragPaths";
+import { writePathDrag } from "./dragPaths";
 import { holdEditorWarm, useEditorWarm, warmOnHover } from "./editorWarm";
 import {
 	copyWorkspacePath,
@@ -294,17 +293,7 @@ function FileNodeRow({
 	}, [directory, revealTarget, onRevealed, reload]);
 	const dragPath = directory?.path ?? node.path;
 	const startDrag = (event: DragEvent) => {
-		const state = useAppStore.getState();
-		const root = selectWorkspaceById(state, workspaceId)?.worktreePath;
-		if (!root) return event.preventDefault();
-		writePathDrag(event.dataTransfer, [
-			{
-				workspaceId,
-				path: dragPath,
-				absPath: absolutePath(root, dragPath, state.hostPlatform),
-				isDir,
-			},
-		]);
+		writePathDrag(event.dataTransfer, [{ workspaceId, path: dragPath, isDir }]);
 	};
 	const revealRow =
 		revealedFolder || (!isDir && revealPath === node.path)

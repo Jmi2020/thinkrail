@@ -155,7 +155,7 @@ is on disk.
 `ResourceEditing.drop` (optional: `accepts(types)`, `text(dataTransfer)`) lets a host offer text for a drag
 dropped on the editable Monaco view. The package stays app-agnostic: it only asks the host for the text,
 inserts it at the drop point (`getTargetAtClientPoint` → `executeEdits`, so the tab turns dirty through the
-normal model listener and undo works), and moves the caret after it. Without `editing` (read-only, binary,
+normal model listener), as its own undo step, and moves the caret after it. Without `editing` (read-only, binary,
 LFS, phone) the view takes no drop.
 
 Renderer implementations are never exported; they stay behind each registration's dynamic

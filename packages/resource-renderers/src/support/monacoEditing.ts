@@ -65,7 +65,17 @@ export function insertTextAtClientPoint(
 		position.lineNumber,
 		position.column,
 	);
-	codeEditor.executeEdits("thinkrail.drop", [{ range, text, forceMoveMarkers: true }]);
+	const lines = text.split("\n");
+	const last = lines[lines.length - 1] ?? "";
+	const caret = new monaco.Selection(
+		position.lineNumber + lines.length - 1,
+		(lines.length === 1 ? position.column : 1) + last.length,
+		position.lineNumber + lines.length - 1,
+		(lines.length === 1 ? position.column : 1) + last.length,
+	);
+	codeEditor.pushUndoStop();
+	codeEditor.executeEdits("thinkrail.drop", [{ range, text, forceMoveMarkers: true }], [caret]);
+	codeEditor.pushUndoStop();
 	codeEditor.focus();
 	return true;
 }
