@@ -31,7 +31,8 @@ engine architecture.
   for release identity, its Windows file identity and the early `resolveShellEnv()` start; `contracts`
   for compatibility/native-bridge types and the shared `createQuitConfirmation` rule; the completed built
   web artifact; Electrobun `2.0.8` and its generated SDK; build-only `resedit` to close the Electrobun 2.0.8
-  Windows executable-identity gap (below); shared's native icon set as build input; Bun/Node.
+  Windows executable-identity gap (below); on Linux, an opt-in patched Electrobun devkit for native file drops
+  (`native-patches/`, below); shared's native icon set as build input; Bun/Node.
 - **Forbidden:** spawning the CLI or a second engine process; implementing ordinary product feature or
   agent/domain logic; importing web source at runtime; introducing a desktop-only wire or UI state model;
   storing one active location on the backend; or bundling CEF without a new acceptance failure that
@@ -404,10 +405,49 @@ main-side rule is the guarantee. A future shared or remote backend profile must 
 would not otherwise reach the client's filesystem.
 
 Linux and Windows answer `[]` without spawning: Wayland hands drag data only to the drop target's own client and X11
-has no post-drop store this shell can read. A Nautilus drop therefore needs a native drop hook in Electrobun's GTK
-wrapper (`drag-data-received` on the `WebKitWebView`), an upstream change this shell does not carry. The shell never
-matches, opens or reads the files; the web decides whether the paths belong to the drop it saw
-([[submodule-web-panels]]).
+has no post-drop store this shell can read. The shell never matches, opens or reads the files; the web decides
+whether the paths belong to the drop it saw ([[submodule-web-panels]]).
+
+**Linux: the `file-drop` event (patched Electrobun).** A Nautilus drop's paths can only come from Electrobun's GTK
+wrapper, which owns the drop target. `native-patches/electrobun-2.0.8-linux-file-drop.patch` (an upstream-ready
+Electrobun change, not in any release yet) connects `drag-data-received` and `drag-drop` on the system
+`WebKitWebView`. Both run before WebKit's own drop target, which WebKit connects with `connect_after`, and neither
+claims the drop, so WebKit, the page's `drop` event and text, link and in-app drags behave as before:
+- WebKit fetches every drag's `text/uri-list` on its first `drag-motion`. For a drag whose source widget is not in
+  this process, the wrapper keeps the `g_filename_from_uri` local paths. It skips remote hosts (only an empty host or
+  `localhost` counts), non-file URIs and non-UTF-8 names. An in-app drag, such as the Files-tree drag, is skipped
+  whole.
+- When that drag drops, the wrapper emits the `file-drop` webview event `{ paths, x, y }`. The point is the widget's
+  logical drop point divided by the page zoom, rounded: CSS pixels in the webview's viewport.
+
+Main listens on `file-drop-<webview id>` on every platform; only a patched Linux build emits it. `nativeDrop.ts`
+(`createFileDropForwarder`) forwards a drop as the one-way `nativeFileDrop` webview message only if it carries 1–256
+absolute POSIX paths (strings starting with `/`) and finite coordinates, and at most one drop per 250 ms. The
+preload hands it to the bridge's `subscribeFileDrops` listeners. The web re-validates it, finds the drop target with
+`elementFromPoint` and refuses unsafe paths per path with its toast ([[submodule-web-panels]]). WebKit's own handling
+of the same drop is untouched. The page's `drop` sees only an empty `text/uri-list`, so it inserts nothing, and
+WebKit's default load of the `file://` URL, where the page leaves the drop to WebKit, is refused by the window's
+navigation rules.
+
+**Carrying the patch.** Electrobun 2.x is not an npm package. Hutch downloads the release devkit (the native
+libraries plus the TypeScript SDK under `api/`) to `~/.hutch/releases/electrobun/<version>/<target>` and projects
+the SDK into `.hutch/devkit`, so `patchedDependencies` cannot reach it. On a Linux machine with the WebKitGTK 4.1,
+GTK 3, Ayatana AppIndicator and PipeWire development packages:
+1. Build once normally, so Hutch downloads the release devkit.
+2. Run `native-patches/build-linux-devkit.sh <work-dir>` (x64 or arm64). It:
+   - checks out Electrobun `v2.0.8` at its tag commit and applies the patch;
+   - fetches the CEF and electrobun-dawn headers that `package/build.ts` vendors, both checksum-verified;
+   - compiles `libNativeWrapper.so` with `build.ts`'s units, flags and link line, and runs the patch's native test;
+   - writes a copy of the release devkit that holds the patched library and the patched SDK files.
+
+   Built without the patch, the same steps reproduce the release library: the same size and exported symbols,
+   differing only in the build id and one embedded header path. That was observed on 2.0.5; the port to 2.0.8
+   has not been built yet.
+3. Build with `HUTCH_ELECTROBUN_DEVKIT_ROOT=<printed dir> bun run desktop:build`. That variable is Hutch's local
+   devkit override, and Hutch re-projects `.hutch/devkit` from it.
+
+Only the GTK-only wrapper is rebuilt (`bundleCEF: false`). macOS and Windows builds are unchanged, and a Linux build
+without the override never emits `file-drop`, so its Nautilus drops do nothing.
 
 **Drop probe.** `THINKRAIL_DESKTOP_DROP_PROBE_FILE` (ignored by the neutral e2e host) is the manual spike seam: main
 injects `__THINKRAIL_DROP_PROBE__` into the preload. The preload then also accepts every drag carrying `Files` or
@@ -418,8 +458,10 @@ injects `__THINKRAIL_DROP_PROBE__` into the preload. The preload then also accep
 read records each osascript run's `changeCount` and paths, or its error code. The probe holds names, URIs and paths,
 never file contents or dragged text, and writes only where the variable points.
 
-Removal gate: once Electrobun hands native drop paths to the webview (a dragging-destination override on
-`WKWebView`, a GTK drop signal), the drag-pasteboard read, its gate and the probe go.
+Removal gates:
+- Once an Electrobun release emits `file-drop`, pin it and delete `native-patches/`.
+- Once Electrobun hands macOS drop paths over too (a dragging-destination override on `WKWebView`), the
+  drag-pasteboard read, its gate and the probe go.
 
 ## Native window chrome
 
@@ -864,5 +906,6 @@ release checks described in [[module-ci-release]].
 ## Deferred
 
 Shared/remote backend profiles, profile selection, multi-window routing, Windows/Linux URL-scheme
-registration, and CEF. Removing Electrobun workarounds follows [[electrobun-compatibility]]. The update
-feed publication described above remains release-owned.
+registration, and CEF. Removing Electrobun workarounds, the Linux `file-drop` patch among them once
+Electrobun ships the event, follows [[electrobun-compatibility]]. The update feed publication described
+above remains release-owned.

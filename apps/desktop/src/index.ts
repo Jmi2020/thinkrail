@@ -31,7 +31,7 @@ import { desktopError, setDesktopErrorReporter } from "./errorReporting";
 import { installExternalNavigation, windowNavigationRules } from "./externalNavigation";
 import { createKeyStateReader } from "./keyState";
 import { readNativeClipboard } from "./nativeClipboard";
-import { createDropProbeLog, injectDropProbe } from "./nativeDrop";
+import { createDropProbeLog, createFileDropForwarder, injectDropProbe } from "./nativeDrop";
 import {
 	type DesktopDialogLabels,
 	readDialogLabels,
@@ -488,6 +488,11 @@ async function start(): Promise<void> {
 			mainWindowOpen = false;
 		});
 		Electrobun.events.on("before-quit", savePageZoom);
+		const forwardFileDrop = createFileDropForwarder((drop) => rpc.send.nativeFileDrop(drop));
+		const fileDropEvent = `file-drop-${mainWindow.webview.id}`;
+		const onFileDrop = (event: { data: { detail: unknown } }) => forwardFileDrop(event.data.detail);
+		Electrobun.events.on(fileDropEvent, onFileDrop);
+		mainWindow.on("close", () => Electrobun.events.off(fileDropEvent, onFileDrop));
 		installWindowChromeGeometry(
 			mainWindow,
 			() => windowChromeGeometry(windowChrome, mainWindow.isFullScreen()),

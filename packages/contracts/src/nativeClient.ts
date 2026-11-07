@@ -144,7 +144,15 @@ export interface NativeMenuBridge {
 	setLabels(labels: Readonly<Record<string, string>>): void;
 }
 
-/** Absolute paths of the files in the most recent OS drag, served once per drag; else `[]`. */
+/** An OS file drop the shell resolved natively: absolute paths at a CSS-pixel viewport point. */
+export interface NativeFileDrop {
+	paths: string[];
+	x: number;
+	y: number;
+}
+
+/** `readDroppedPaths`: the most recent OS drag's paths, served once per drag, else `[]`. */
 export interface NativeDropBridge {
 	readDroppedPaths(): Promise<string[]>;
+	subscribeFileDrops?(listener: (drop: NativeFileDrop) => void): () => void;
 }

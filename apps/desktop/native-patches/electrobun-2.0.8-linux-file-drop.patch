@@ -1,0 +1,412 @@
+From f58f8b7f934c368da7633d3518ac758a963e74c7 Mon Sep 17 00:00:00 2001
+From: Jmi2020 <astorga216@gmail.com>
+Date: Fri, 6 Nov 2026 19:48:30 -0800
+Subject: [PATCH] Report native file drops from the Linux system webview
+
+WebKitGTK withholds the paths of files dropped from another application
+from the page (no file:// entries in text/uri-list, and since 2.50.3 no
+File objects either). The Linux system webview now remembers the local
+paths of an external drag's text/uri-list, which WebKit prefetches on
+drag-motion, and emits a `file-drop` webview event with { paths, x, y }
+(CSS pixels) when that drag drops. Both handlers run before WebKit's own
+drop target and never claim the drop, so page drops, text and link drags
+and in-app drags are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../docs/electrobun/apis/browser-view.mdx     | 24 ++++++-
+ .../content/docs/electrobun/apis/events.mdx   |  3 +-
+ package/hutch.config.ts                       |  3 +-
+ package/scripts/test-file-drop-native.js      | 67 +++++++++++++++++++
+ package/src/native/linux/nativeWrapper.cpp    | 60 +++++++++++++++++
+ package/src/native/shared/file_drop.h         | 36 ++++++++++
+ package/src/native/shared/file_drop_test.cpp  | 31 +++++++++
+ package/src/sdks/main/core/BrowserView.ts     |  3 +-
+ package/src/sdks/main/events/webviewEvents.ts |  5 ++
+ package/src/sdks/main/proc/native.ts          |  4 +-
+ 10 files changed, 230 insertions(+), 6 deletions(-)
+ create mode 100644 package/scripts/test-file-drop-native.js
+ create mode 100644 package/src/native/shared/file_drop.h
+ create mode 100644 package/src/native/shared/file_drop_test.cpp
+
+diff --git a/docs/src/content/docs/electrobun/apis/browser-view.mdx b/docs/src/content/docs/electrobun/apis/browser-view.mdx
+index ab2b6d3..30b6636 100644
+--- a/docs/src/content/docs/electrobun/apis/browser-view.mdx
++++ b/docs/src/content/docs/electrobun/apis/browser-view.mdx
+@@ -338,8 +338,28 @@ stopWatchingCreatedViews();
+ 
+ Supported instance event names are `will-navigate`, `did-navigate`,
+ `did-navigate-in-page`, `did-commit-navigation`, `dom-ready`,
+-`download-started`, `download-progress`, `download-completed`, and
+-`download-failed`.
++`download-started`, `download-progress`, `download-completed`,
++`download-failed`, and `file-drop`.
++
++### File drops
++
++WebKitGTK does not give the page the paths of files dropped from another
++application. On Linux, the system webview reports them as `file-drop`: the
++local paths of the dropped files and the drop point in CSS pixels relative to
++the webview. Remote URIs and drags that start inside the app are not reported.
++The page still receives its normal `drop` event, so call `preventDefault()`
++there if the page itself should do nothing with the drop.
++
++```ts
++win.webview.on("file-drop", (event) => {
++  const { paths, x, y } = (
++    event as { data: { detail: { paths: string[]; x: number; y: number } } }
++  ).data.detail;
++  console.log(`Dropped ${paths.join(", ")} at ${x},${y}`);
++});
++```
++
++`file-drop` is currently emitted only by the Linux system webview.
+ 
+ ## Typed RPC
+ 
+diff --git a/docs/src/content/docs/electrobun/apis/events.mdx b/docs/src/content/docs/electrobun/apis/events.mdx
+index 1ace6ca..3ca183f 100644
+--- a/docs/src/content/docs/electrobun/apis/events.mdx
++++ b/docs/src/content/docs/electrobun/apis/events.mdx
+@@ -235,7 +235,8 @@ the internal last-window shutdown logic.
+ Current webview event names are `will-navigate`, `did-navigate`,
+ `did-navigate-in-page`, `did-commit-navigation`, `dom-ready`,
+ `new-window-open`, `host-message`, `download-started`, `download-progress`,
+-`download-completed`, and `download-failed`.
++`download-completed`, `download-failed`, and `file-drop` (Linux system webview
++only; see [BrowserView](/electrobun/apis/browser-view/#file-drops)).
+ 
+ The `BrowserView.on()` typed surface currently includes navigation, readiness,
+ and download events. `<electrobun-webview>` exposes its browser-side event
+diff --git a/package/hutch.config.ts b/package/hutch.config.ts
+index 61a9af5..d59da34 100644
+--- a/package/hutch.config.ts
++++ b/package/hutch.config.ts
+@@ -35,6 +35,7 @@ export default {
+ 		"push:major": "hutch check:release && node scripts/push-version.js major",
+ 		"push:stable": "hutch check:release && node scripts/push-version.js stable",
+ 		"test:dialog-paths-native": "hutch scripts/test-dialog-paths-native.js",
++		"test:file-drop-native": "hutch scripts/test-file-drop-native.js",
+ 		"test:linux-launcher-arguments": "node scripts/test-linux-launcher-arguments.mjs",
+ 		"test:linux-cef-idle": "node scripts/test-linux-cef-idle.js",
+ 		"test:linux-webkit-partitions": "node scripts/test-linux-webkit-partitions.mjs",
+@@ -63,7 +64,7 @@ export default {
+ 			"hutch scripts/test-windows-ui-native.js --require-native-wrapper",
+ 		"test:installer-ui":
+ 			"node scripts/run-bun-test.js src/shared/windows-installer-progress.test.ts",
+-		"test:unit": "node scripts/run-bun-test.js src/shared src/browser/hostSocketLimits.test.ts src/browser/ui src/sdks/main src/config src/preload && hutch test:webkit-bridge-auth && hutch test:spell-check && hutch test:dialog-paths-native && hutch test:linux-dpi-native && hutch test:linux-x11-geometry-native && hutch test:linux-webkit-partitions && hutch test:linux-launcher-arguments && hutch test:wayland-screen-capture-frame-native && hutch test:views-url-native && hutch test:webview2-permissions && hutch test:windows-ui-native && hutch test:macos-native",
++		"test:unit": "node scripts/run-bun-test.js src/shared src/browser/hostSocketLimits.test.ts src/browser/ui src/sdks/main src/config src/preload && hutch test:webkit-bridge-auth && hutch test:spell-check && hutch test:dialog-paths-native && hutch test:file-drop-native && hutch test:linux-dpi-native && hutch test:linux-x11-geometry-native && hutch test:linux-webkit-partitions && hutch test:linux-launcher-arguments && hutch test:wayland-screen-capture-frame-native && hutch test:views-url-native && hutch test:webview2-permissions && hutch test:windows-ui-native && hutch test:macos-native",
+ 		"test:warren": "node scripts/run-bun-test.js src/shared/warren/reactive.test.ts src/shared/warren/reactive-containment.test.ts src/shared/warren/reactive-scheduling.test.ts src/browser/ui/__tests__/dom.test.ts",
+ 		"test:warren:browser": "node --test scripts/warren-dom.browser.test.mjs",
+ 		"test:webkit-bridge-auth": "node --test scripts/webkit-bridge-auth.test.mjs",
+diff --git a/package/scripts/test-file-drop-native.js b/package/scripts/test-file-drop-native.js
+new file mode 100644
+index 0000000..117235f
+--- /dev/null
++++ b/package/scripts/test-file-drop-native.js
+@@ -0,0 +1,67 @@
++import { existsSync, mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join, resolve } from "node:path";
++import { spawnSync } from "node:child_process";
++
++const packageRoot = resolve(import.meta.dirname, "..");
++const executableSuffix = process.platform === "win32" ? ".exe" : "";
++const zig =
++	process.env["ZIG_BINARY"] ??
++	join(packageRoot, "vendors", "zig", `zig${executableSuffix}`);
++const source = join(
++	packageRoot,
++	"src",
++	"native",
++	"shared",
++	"file_drop_test.cpp",
++);
++
++if (!existsSync(zig)) {
++	throw new Error(`Vendored Zig was not found at ${zig}`);
++}
++
++const temporaryDirectory = mkdtempSync(join(tmpdir(), "electrobun-file-drop-"));
++const binary = join(temporaryDirectory, `file-drop-test${executableSuffix}`);
++const cleanupWaiter = new Int32Array(new SharedArrayBuffer(4));
++
++function removeTemporaryDirectory(directory) {
++	for (let attempt = 0; attempt < 20; attempt += 1) {
++		try {
++			rmSync(directory, { recursive: true, force: true });
++			return;
++		} catch (error) {
++			const code = error?.code;
++			if (
++				process.platform !== "win32" ||
++				!["EACCES", "EPERM", "EBUSY", "ENOTEMPTY"].includes(code)
++			) {
++				throw error;
++			}
++			if (attempt === 19) throw error;
++			// Windows scanners can briefly retain a just-executed binary.
++			Atomics.wait(cleanupWaiter, 0, 0, 50 * (attempt + 1));
++		}
++	}
++}
++
++try {
++	const compile = spawnSync(
++		zig,
++		["c++", "-std=c++17", source, "-o", binary],
++		{ stdio: "inherit" },
++	);
++	if (compile.error) throw compile.error;
++	if (compile.status !== 0) {
++		throw new Error(
++			`File drop native test compilation exited with ${compile.status ?? 1}`,
++		);
++	}
++
++	const test = spawnSync(binary, [], { stdio: "inherit" });
++	if (test.error) throw test.error;
++	if (test.status !== 0) {
++		throw new Error(`File drop native test exited with ${test.status ?? 1}`);
++	}
++} finally {
++	removeTemporaryDirectory(temporaryDirectory);
++}
+diff --git a/package/src/native/linux/nativeWrapper.cpp b/package/src/native/linux/nativeWrapper.cpp
+index 58b57b2..9105863 100644
+--- a/package/src/native/linux/nativeWrapper.cpp
++++ b/package/src/native/linux/nativeWrapper.cpp
+@@ -79,6 +79,7 @@
+ #include "../shared/console_forwarding.h"
+ #include "native_file_dialog.h"
+ #include "../shared/dialog_paths.h"
++#include "../shared/file_drop.h"
+ #include "../shared/cef_find_session.h"
+ #include "../shared/linux_dpi.h"
+ #include "../shared/linux_x11_geometry.h"
+@@ -3077,6 +3078,10 @@ public:
+     
+     // Navigation state tracking
+     bool lastNavigationWasBlocked = false;
++
++    // Local paths of an external drag, held until that drag drops
++    GdkDragContext* fileDropContext = nullptr;
++    std::vector<std::string> fileDropPaths;
+     
+     WebKitWebViewImpl(uint32_t webviewId,
+                       GtkWidget* window,
+@@ -3248,6 +3253,9 @@ public:
+         if (eventHandler) {
+             g_signal_connect(webview, "load-changed", G_CALLBACK(onLoadChanged), this);
+             g_signal_connect(webview, "load-failed", G_CALLBACK(onLoadFailed), this);
++            // Run before WebKit's own (connect_after) drop target and never claim the drop.
++            g_signal_connect(webview, "drag-data-received", G_CALLBACK(onDragDataReceived), this);
++            g_signal_connect(webview, "drag-drop", G_CALLBACK(onDragDrop), this);
+         }
+         
+         // Enable context menu (right-click menu)
+@@ -3297,6 +3305,7 @@ public:
+     
+     ~WebKitWebViewImpl() {
+         releasePartitionContextIfNeeded();
++        clearFileDrop();
+         if (webview) {
+             g_object_remove_weak_pointer(G_OBJECT(webview), reinterpret_cast<gpointer*>(&webview));
+             webview = nullptr;
+@@ -3765,6 +3774,57 @@ public:
+         }
+     }
+     
++    void clearFileDrop() {
++        if (fileDropContext) {
++            g_object_unref(fileDropContext);
++            fileDropContext = nullptr;
++        }
++        fileDropPaths.clear();
++    }
++
++    // WebKitGTK withholds dropped file paths from the page, so the native side
++    // reports them. WebKit fetches each drag's text/uri-list on its first
++    // drag-motion; keep the local paths of a drag from another application.
++    static void onDragDataReceived(GtkWidget* widget, GdkDragContext* context, gint x, gint y, GtkSelectionData* data, guint info, guint time, gpointer user_data) {
++        WebKitWebViewImpl* impl = static_cast<WebKitWebViewImpl*>(user_data);
++        if (gtk_selection_data_get_target(data) != gdk_atom_intern_static_string("text/uri-list")) {
++            return;
++        }
++        impl->clearFileDrop();
++        if (gtk_drag_get_source_widget(context)) {
++            return;
++        }
++        gchar** uris = gtk_selection_data_get_uris(data);
++        for (gchar** uri = uris; uri && *uri; ++uri) {
++            gchar* hostname = nullptr;
++            gchar* path = g_filename_from_uri(*uri, &hostname, nullptr);
++            if (path && (!hostname || g_ascii_strcasecmp(hostname, "localhost") == 0) &&
++                g_utf8_validate(path, -1, nullptr)) {
++                impl->fileDropPaths.emplace_back(path);
++            }
++            g_free(hostname);
++            g_free(path);
++        }
++        g_strfreev(uris);
++        if (!impl->fileDropPaths.empty()) {
++            impl->fileDropContext = GDK_DRAG_CONTEXT(g_object_ref(context));
++        }
++    }
++
++    static gboolean onDragDrop(GtkWidget* widget, GdkDragContext* context, gint x, gint y, guint time, gpointer user_data) {
++        WebKitWebViewImpl* impl = static_cast<WebKitWebViewImpl*>(user_data);
++        if (context == impl->fileDropContext && impl->eventHandler) {
++            const double zoom = webkit_web_view_get_zoom_level(WEBKIT_WEB_VIEW(widget));
++            std::string eventData = electrobun::serializeFileDropEvent(
++                impl->fileDropPaths,
++                electrobun::fileDropCssPixel(x, zoom),
++                electrobun::fileDropCssPixel(y, zoom));
++            impl->eventHandler(impl->webviewId, strdup("file-drop"), strdup(eventData.c_str()));
++        }
++        impl->clearFileDrop();
++        return FALSE; // WebKit still delivers the drop to the page
++    }
++
+     static gboolean onLoadFailed(WebKitWebView* webview, WebKitLoadEvent event, gchar* uri, GError* error, gpointer user_data) {
+         WebKitWebViewImpl* impl = static_cast<WebKitWebViewImpl*>(user_data);
+         if (impl->eventHandler) {
+diff --git a/package/src/native/shared/file_drop.h b/package/src/native/shared/file_drop.h
+new file mode 100644
+index 0000000..b2c74cb
+--- /dev/null
++++ b/package/src/native/shared/file_drop.h
+@@ -0,0 +1,36 @@
++// Payload for the `file-drop` webview event: the local paths of files dropped
++// from another application, and the drop point in CSS pixels.
++
++#ifndef ELECTROBUN_FILE_DROP_H
++#define ELECTROBUN_FILE_DROP_H
++
++#include <algorithm>
++#include <cmath>
++#include <string>
++#include <vector>
++
++#include "dialog_paths.h"
++
++namespace electrobun {
++
++// Toolkit drop coordinates are logical (device-independent) pixels; page zoom
++// scales CSS pixels on top of them.
++inline long fileDropCssPixel(double logical, double pageZoom) {
++    const double zoom = std::isfinite(pageZoom) && pageZoom > 0.0 ? pageZoom : 1.0;
++    const double css = logical / zoom;
++    if (!std::isfinite(css)) {
++        return 0;
++    }
++    return std::lround(std::clamp(css, -1e9, 1e9));
++}
++
++inline std::string serializeFileDropEvent(const std::vector<std::string>& paths,
++                                          long x,
++                                          long y) {
++    return "{\"paths\":" + serializeDialogPaths(paths) + ",\"x\":" + std::to_string(x) +
++           ",\"y\":" + std::to_string(y) + "}";
++}
++
++} // namespace electrobun
++
++#endif // ELECTROBUN_FILE_DROP_H
+diff --git a/package/src/native/shared/file_drop_test.cpp b/package/src/native/shared/file_drop_test.cpp
+new file mode 100644
+index 0000000..e31d35c
+--- /dev/null
++++ b/package/src/native/shared/file_drop_test.cpp
+@@ -0,0 +1,31 @@
++#include "file_drop.h"
++
++#include <cassert>
++#include <limits>
++
++int main() {
++    using electrobun::fileDropCssPixel;
++    using electrobun::serializeFileDropEvent;
++
++    assert(fileDropCssPixel(300, 1.0) == 300);
++    assert(fileDropCssPixel(300, 1.5) == 200);
++    assert(fileDropCssPixel(301, 2.0) == 151);
++    assert(fileDropCssPixel(300, 0.0) == 300);
++    assert(fileDropCssPixel(300, -2.0) == 300);
++    assert(fileDropCssPixel(300, std::numeric_limits<double>::quiet_NaN()) == 300);
++    assert(fileDropCssPixel(300, std::numeric_limits<double>::infinity()) == 300);
++    assert(fileDropCssPixel(1e12, 1.0) == 1000000000);
++    assert(fileDropCssPixel(1e300, 1e-300) == 0);
++    assert(fileDropCssPixel(-12, 1.0) == -12);
++
++    assert(serializeFileDropEvent({}, 0, 0) == "{\"paths\":[],\"x\":0,\"y\":0}");
++    assert(
++        serializeFileDropEvent(
++            {"/tmp/with space & 'quote'.txt", "/tmp/caf\xc3\xa9", "/tmp/line\nbreak\"q\\"},
++            12,
++            -3) ==
++        "{\"paths\":[\"/tmp/with space & 'quote'.txt\",\"/tmp/caf\xc3\xa9\","
++        "\"/tmp/line\\nbreak\\\"q\\\\\"],\"x\":12,\"y\":-3}");
++
++    return 0;
++}
+diff --git a/package/src/sdks/main/core/BrowserView.ts b/package/src/sdks/main/core/BrowserView.ts
+index b4f91b4..cb414cd 100644
+--- a/package/src/sdks/main/core/BrowserView.ts
++++ b/package/src/sdks/main/core/BrowserView.ts
+@@ -366,7 +366,8 @@ export class BrowserView<T extends RPCWithTransport = RPCWithTransport> {
+ 			| "download-started"
+ 			| "download-progress"
+ 			| "download-completed"
+-			| "download-failed",
++			| "download-failed"
++			| "file-drop",
+ 		handler: (event: unknown) => void,
+ 	) {
+ 		const specificName = `${name}-${this.id}`;
+diff --git a/package/src/sdks/main/events/webviewEvents.ts b/package/src/sdks/main/events/webviewEvents.ts
+index dea1401..94a77bc 100644
+--- a/package/src/sdks/main/events/webviewEvents.ts
++++ b/package/src/sdks/main/events/webviewEvents.ts
+@@ -1,6 +1,9 @@
+ import ElectrobunEvent from "./event";
+ 
+ type DetailData = { detail: string };
++type FileDropData = {
++	detail: { paths: string[]; x: number; y: number };
++};
+ type NewWindowOpenData = {
+ 	detail:
+ 		| string
+@@ -36,4 +39,6 @@ export default {
+ 		new ElectrobunEvent<DetailData, {}>("download-completed", data),
+ 	downloadFailed: (data: DetailData) =>
+ 		new ElectrobunEvent<DetailData, {}>("download-failed", data),
++	fileDrop: (data: FileDropData) =>
++		new ElectrobunEvent<FileDropData, {}>("file-drop", data),
+ };
+diff --git a/package/src/sdks/main/proc/native.ts b/package/src/sdks/main/proc/native.ts
+index 79678c9..7655c6c 100644
+--- a/package/src/sdks/main/proc/native.ts
++++ b/package/src/sdks/main/proc/native.ts
+@@ -3480,6 +3480,7 @@ const webviewEventHandler = (id: number, eventName: string, detail: string) => {
+ 		"download-progress": "downloadProgress",
+ 		"download-completed": "downloadCompleted",
+ 		"download-failed": "downloadFailed",
++		"file-drop": "fileDrop",
+ 		"load-started": "loadStarted",
+ 		"load-committed": "loadCommitted",
+ 		"load-finished": "loadFinished",
+@@ -3511,7 +3512,8 @@ const webviewEventHandler = (id: number, eventName: string, detail: string) => {
+ 		eventName === "download-started" ||
+ 		eventName === "download-progress" ||
+ 		eventName === "download-completed" ||
+-		eventName === "download-failed"
++		eventName === "download-failed" ||
++		eventName === "file-drop"
+ 	) {
+ 		try {
+ 			parsedDetail = JSON.parse(detail);
+-- 
+2.56.0
+

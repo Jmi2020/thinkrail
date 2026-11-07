@@ -1,10 +1,12 @@
-import type { NativeDropBridge } from "@thinkrail/contracts";
+import type { NativeDropBridge, NativeFileDrop } from "@thinkrail/contracts";
 import { prependPreloadGlobal } from "./preloadGlobals";
 
 export const NATIVE_DROP_GLOBAL = "__THINKRAIL_NATIVE_DROP__";
 export const DROP_PROBE_GLOBAL = "__THINKRAIL_DROP_PROBE__";
 
 const READ_WINDOW_MS = 2000;
+const MAX_FILE_DROP_PATHS = 256;
+const FILE_DROP_INTERVAL_MS = 250;
 const MAX_PROBE_TEXT = 16 * 1024;
 const MAX_PROBE_NAMES = 256;
 const MAX_PROBE_ENTRIES = 20;
@@ -42,6 +44,7 @@ function testIdOf(target: EventTarget | null): string | null {
 export function createNativeDropBridge(
 	target: DropTarget,
 	read: () => Promise<string[]>,
+	subscribeFileDrops: (listener: (drop: NativeFileDrop) => void) => () => void,
 	now: () => number = () => performance.now(),
 ): NativeDropBridge {
 	let armedAt: number | null = null;
@@ -58,7 +61,34 @@ export function createNativeDropBridge(
 			armedAt = null;
 			return armed ? read() : Promise.resolve([]);
 		},
+		subscribeFileDrops,
 	});
+}
+
+export function readFileDropDetail(detail: unknown): NativeFileDrop | null {
+	if (typeof detail !== "object" || detail === null) return null;
+	const paths = Reflect.get(detail, "paths");
+	const x = Reflect.get(detail, "x");
+	const y = Reflect.get(detail, "y");
+	if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_FILE_DROP_PATHS)
+		return null;
+	if (!paths.every((path) => typeof path === "string" && path.startsWith("/"))) return null;
+	if (typeof x !== "number" || typeof y !== "number") return null;
+	if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+	return { paths: [...paths], x, y };
+}
+
+export function createFileDropForwarder(
+	send: (drop: NativeFileDrop) => void,
+	now: () => number = () => performance.now(),
+): (detail: unknown) => void {
+	let lastSentAt = Number.NEGATIVE_INFINITY;
+	return (detail) => {
+		const drop = readFileDropDetail(detail);
+		if (!drop || now() - lastSentAt < FILE_DROP_INTERVAL_MS) return;
+		lastSentAt = now();
+		send(drop);
+	};
 }
 
 function boundText(value: string): string {

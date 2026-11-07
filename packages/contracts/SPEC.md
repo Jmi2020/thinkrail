@@ -99,8 +99,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` /
   `NativePageZoomRequestSource` / `NativePageZoomSource` / `NativePageZoomBridge`,
   `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, `NativeMenuBridge`
-  (translated native menu labels), and `NativeDropBridge` (the paths of an OS file drop), the optional
-  shell-local desktop capabilities); `attachments` (§ Chat attachments);
+  (translated native menu labels), and `NativeDropBridge` / `NativeFileDrop` (the paths of an OS file
+  drop), the optional shell-local desktop capabilities); `attachments` (§ Chat attachments);
   `QUIT_CONFIRMATION` + **`createQuitConfirmation`** + `QuitConfirmationDependencies` from `quitConfirmation`;
   **`matchFields`** + `parseMatchTerms` + `foldMatchText` + `MATCH_TIER` and the `Match*` types from
   `match` (the one search matcher: fixed tiers exact > prefix > word start/camel hump/acronym > substring >
@@ -200,7 +200,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
   fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
   side applied; `NativeDropBridge` offers payload-free `readDroppedPaths()`, the absolute paths of the files
-  in the most recent OS drag, served once per drag (`[]` when already served or unreadable). The
+  in the most recent OS drag, served once per drag (`[]` when already served or unreadable), and an optional
+  `subscribeFileDrops(listener)` that pushes each OS file drop the shell resolved natively (Linux) as
+  `NativeFileDrop { paths, x, y }`: absolute paths and the drop point in CSS pixels of the page's viewport. The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -956,7 +958,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   a file manager copied (path, name, size, and an image file's bytes while they fit the read's budget),
   `oversized` (an image past that budget), `unreadable`, or nothing. The drop bridge's one action
   `readDroppedPaths()` takes no argument, so the page never names a path or pasteboard; the shell decides
-  what it can read and the page decides whether the answer belongs to its drop. A browser
+  what it can read and the page decides whether the answer belongs to its drop. A pushed `NativeFileDrop`
+  comes from the shell alone; the page decides which of its views, if any, lies under the point. A browser
   connection has none of these bridges and renders none of their affordances.
 - **quitConfirmation.ts** — the single home of the quit-confirmation gesture shared by the desktop main
   process (macOS Cmd+Q, key state polled through CoreGraphics) and the web shell (Linux Ctrl+Q, key state

@@ -1,5 +1,6 @@
 import type {
 	NativeDeepLinkBridge,
+	NativeFileDrop,
 	NativeMenuBridge,
 	NativeNotificationBridge,
 	NativeNotificationInput,
@@ -59,6 +60,7 @@ const updateListeners = new Set<(state: NativeUpdateState) => void>();
 const windowStateListeners = new Set<(state: NativeWindowState) => void>();
 const deepLinkListeners = new Set<(request: NativeOpenFileRequest) => void>();
 const pendingDeepLinks: NativeOpenFileRequest[] = [];
+const fileDropListeners = new Set<(drop: NativeFileDrop) => void>();
 let nativeWindowFocused = document.hasFocus();
 window.addEventListener("focus", () => {
 	nativeWindowFocused = true;
@@ -92,6 +94,9 @@ const rpc = Electroview.defineRPC<DesktopRpc>({
 			quitHintChanged: ({ hint }) => shortcuts.emitQuitHint(hint),
 			nativeCommand: ({ command }) => shortcuts.emitCommand(command),
 			pageZoomChanged: ({ zoom, source }) => pageZoom.publish(zoom, source),
+			nativeFileDrop: (drop) => {
+				for (const listener of fileDropListeners) listener(drop);
+			},
 		},
 	},
 });
@@ -193,7 +198,14 @@ if (needsNativeClipboard(navigator.platform)) {
 	});
 }
 Object.defineProperty(globals, NATIVE_DROP_GLOBAL, {
-	value: createNativeDropBridge(window, () => rpc.request.readDroppedPaths()),
+	value: createNativeDropBridge(
+		window,
+		() => rpc.request.readDroppedPaths(),
+		(listener) => {
+			fileDropListeners.add(listener);
+			return () => fileDropListeners.delete(listener);
+		},
+	),
 	writable: false,
 	configurable: false,
 	enumerable: false,

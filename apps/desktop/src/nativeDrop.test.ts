@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import type { NativeFileDrop } from "@thinkrail/contracts";
 import {
 	createDropProbeLog,
+	createFileDropForwarder,
 	createNativeDropBridge,
 	DROP_PROBE_GLOBAL,
 	type DropProbeDocument,
 	injectDropProbe,
 	installDropProbe,
 	readDropProbeDrop,
+	readFileDropDetail,
 } from "./nativeDrop";
 
 type Listener = (event: Event) => void;
@@ -42,17 +45,23 @@ function setup() {
 	const target = fakeWindow();
 	let now = 1000;
 	let reads = 0;
+	const fileDropListeners: ((drop: NativeFileDrop) => void)[] = [];
 	const bridge = createNativeDropBridge(
 		target,
 		async () => {
 			reads += 1;
 			return ["/tmp/a"];
 		},
+		(listener) => {
+			fileDropListeners.push(listener);
+			return () => fileDropListeners.splice(fileDropListeners.indexOf(listener), 1);
+		},
 		() => now,
 	);
 	return {
 		target,
 		bridge,
+		fileDropListeners,
 		reads: () => reads,
 		advance: (ms: number) => {
 			now += ms;
@@ -210,5 +219,81 @@ describe("drop probe log", () => {
 		const source = injectDropProbe("void 0;");
 		expect(source).toContain(JSON.stringify(DROP_PROBE_GLOBAL));
 		expect(source.endsWith("void 0;")).toBe(true);
+	});
+});
+
+describe("native file drops", () => {
+	test("the bridge passes file-drop subscriptions through to the shell's push", () => {
+		const { bridge, fileDropListeners } = setup();
+		const seen: NativeFileDrop[] = [];
+		const stop = bridge.subscribeFileDrops?.((drop) => seen.push(drop));
+		expect(fileDropListeners).toHaveLength(1);
+		fileDropListeners[0]?.({ paths: ["/tmp/a"], x: 1, y: 2 });
+		expect(seen).toEqual([{ paths: ["/tmp/a"], x: 1, y: 2 }]);
+		stop?.();
+		expect(fileDropListeners).toHaveLength(0);
+	});
+
+	test("readFileDropDetail keeps 1–256 absolute paths and a finite point", () => {
+		expect(readFileDropDetail({ paths: ["/tmp/a b", "/tmp/naïve"], x: 430, y: 700 })).toEqual({
+			paths: ["/tmp/a b", "/tmp/naïve"],
+			x: 430,
+			y: 700,
+		});
+		expect(
+			readFileDropDetail({ paths: Array(256).fill("/tmp/a"), x: -1, y: 0.5 })?.paths,
+		).toHaveLength(256);
+	});
+
+	test("readFileDropDetail leaves control characters for the web to refuse per path", () => {
+		expect(readFileDropDetail({ paths: ["/tmp/line\nbreak"], x: 0, y: 0 })?.paths).toEqual([
+			"/tmp/line\nbreak",
+		]);
+	});
+
+	test("readFileDropDetail rejects anything else", () => {
+		for (const detail of [
+			null,
+			"/tmp/a",
+			[],
+			{ paths: [], x: 0, y: 0 },
+			{ paths: ["tmp/a"], x: 0, y: 0 },
+			{ paths: ["/tmp/a", 7], x: 0, y: 0 },
+			{ paths: "/tmp/a", x: 0, y: 0 },
+			{ paths: Array(257).fill("/tmp/a"), x: 0, y: 0 },
+			{ paths: ["/tmp/a"], x: Number.NaN, y: 0 },
+			{ paths: ["/tmp/a"], x: 0, y: Number.POSITIVE_INFINITY },
+			{ paths: ["/tmp/a"], x: "1", y: 0 },
+			{ paths: ["/tmp/a"], y: 0 },
+		]) {
+			expect(readFileDropDetail(detail)).toBeNull();
+		}
+	});
+
+	test("the forwarder sends valid drops, at most one per 250 ms", () => {
+		let now = 10_000;
+		const sent: NativeFileDrop[] = [];
+		const forward = createFileDropForwarder(
+			(drop) => sent.push(drop),
+			() => now,
+		);
+		forward({ paths: ["/tmp/a"], x: 1, y: 2 });
+		now += 249;
+		forward({ paths: ["/tmp/b"], x: 1, y: 2 });
+		now += 1;
+		forward({ paths: ["relative"], x: 1, y: 2 });
+		forward({ paths: ["/tmp/c"], x: 3, y: 4 });
+		expect(sent).toEqual([
+			{ paths: ["/tmp/a"], x: 1, y: 2 },
+			{ paths: ["/tmp/c"], x: 3, y: 4 },
+		]);
+	});
+
+	test("the forwarder copies the paths it sends", () => {
+		const sent: NativeFileDrop[] = [];
+		const paths = ["/tmp/a"];
+		createFileDropForwarder((drop) => sent.push(drop))({ paths, x: 0, y: 0 });
+		paths.push("/tmp/b");
+		expect(sent[0]?.paths).toEqual(["/tmp/a"]);
 	});
 });

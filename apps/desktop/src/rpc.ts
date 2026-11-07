@@ -1,6 +1,7 @@
 import type {
 	NativeClipboardContent,
 	NativeCommand,
+	NativeFileDrop,
 	NativeNotificationInput,
 	NativeOpenFileRequest,
 	NativeQuitHint,
@@ -54,6 +55,7 @@ export type DesktopRpc = {
 			quitHintChanged: { hint: NativeQuitHint };
 			nativeCommand: { command: NativeCommand };
 			pageZoomChanged: { zoom: number; source: PageZoomSource };
+			nativeFileDrop: NativeFileDrop;
 		};
 	};
 };
