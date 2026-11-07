@@ -30,6 +30,7 @@ export {
 	type HunkTriage,
 	isPlaceable,
 	outdatedReason,
+	PathsDropEvent,
 	PENDING_TEXT_META,
 	type ResourceAnchorCapability,
 	type ResourceContent,

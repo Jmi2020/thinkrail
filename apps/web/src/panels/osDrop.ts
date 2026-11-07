@@ -1,4 +1,5 @@
-import type { HostPlatform, NativeDropBridge } from "@thinkrail/contracts";
+import type { HostPlatform, NativeDropBridge, NativeFileDrop } from "@thinkrail/contracts";
+import { PathsDropEvent } from "@thinkrail/resource-renderers";
 
 const FILES_TYPE = "Files";
 const URI_LIST_TYPE = "text/uri-list";
@@ -123,4 +124,40 @@ export async function resolveOsDropPaths(
 	}
 	const paths = nativeDropPaths(answer, platform);
 	return matchesDroppedNames(paths, drop.names) ? paths : [];
+}
+
+export function readNativeFileDrop(
+	value: unknown,
+	platform: HostPlatform | null,
+): NativeFileDrop | null {
+	if (typeof value !== "object" || value === null) return null;
+	const x = Reflect.get(value, "x");
+	const y = Reflect.get(value, "y");
+	if (typeof x !== "number" || typeof y !== "number") return null;
+	if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+	const paths = nativeDropPaths(Reflect.get(value, "paths"), platform);
+	return paths.length > 0 ? { paths, x, y } : null;
+}
+
+export function dispatchNativeFileDrop(
+	drop: NativeFileDrop,
+	elementAt: (x: number, y: number) => Element | null,
+): boolean {
+	const target = elementAt(drop.x, drop.y);
+	if (!target) return false;
+	const event = new PathsDropEvent(drop.paths, drop.x, drop.y);
+	target.dispatchEvent(event);
+	return event.defaultPrevented;
+}
+
+export function subscribeNativeFileDrops(
+	bridge: NativeDropBridge | null,
+	platform: () => HostPlatform | null,
+	elementAt: (x: number, y: number) => Element | null,
+): () => void {
+	if (typeof bridge?.subscribeFileDrops !== "function") return () => {};
+	return bridge.subscribeFileDrops((value) => {
+		const drop = readNativeFileDrop(value, platform());
+		if (drop) dispatchNativeFileDrop(drop, elementAt);
+	});
 }

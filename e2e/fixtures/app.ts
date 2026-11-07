@@ -552,6 +552,61 @@ export function dispatchDrag(
 	);
 }
 
+/** Installs a desktop-like drop bridge; `pushNativeFileDrop*` push its drops and report whether a view claimed one. */
+export async function installNativeFileDropShell(page: Page): Promise<void> {
+	await page.addInitScript(() => {
+		const listeners = new Set<(drop: unknown) => void>();
+		Object.defineProperty(globalThis, "__THINKRAIL_NATIVE_DROP__", {
+			value: Object.freeze({
+				readDroppedPaths: async () => [],
+				subscribeFileDrops: (listener: (drop: unknown) => void) => {
+					listeners.add(listener);
+					return () => listeners.delete(listener);
+				},
+			}),
+		});
+		Object.defineProperty(globalThis, "__e2ePushNativeFileDrop", {
+			value: (drop: unknown) => {
+				const dispatched: Event[] = [];
+				const record = (event: Event) => dispatched.push(event);
+				window.addEventListener("thinkrail:paths-drop", record, true);
+				for (const listener of listeners) listener(drop);
+				window.removeEventListener("thinkrail:paths-drop", record, true);
+				return dispatched[0]?.defaultPrevented === true;
+			},
+		});
+	});
+}
+
+type PushNativeFileDrop = (drop: { paths: string[]; x: number; y: number }) => boolean;
+
+export function pushNativeFileDrop(
+	page: Page,
+	drop: { paths: string[]; x: number; y: number },
+): Promise<boolean> {
+	return page.evaluate(
+		(value) => (Reflect.get(globalThis, "__e2ePushNativeFileDrop") as PushNativeFileDrop)(value),
+		drop,
+	);
+}
+
+/** Pushes a drop `dx` pixels right of `target`'s left edge, mid-height; false while it is not laid out. */
+export function pushNativeFileDropOn(
+	target: Locator,
+	paths: string[],
+	dx: number,
+): Promise<boolean> {
+	return target.evaluate(
+		(element, { paths, dx }) => {
+			const box = element.getBoundingClientRect();
+			if (box.height === 0) return false;
+			const push = Reflect.get(globalThis, "__e2ePushNativeFileDrop") as PushNativeFileDrop;
+			return push({ paths, x: box.left + dx, y: box.top + box.height / 2 });
+		},
+		{ paths, dx },
+	);
+}
+
 export function pseudoBackgroundColor(element: Locator, pseudo: string): Promise<string> {
 	return element.evaluate(
 		(node, pseudoElement) => getComputedStyle(node, pseudoElement).backgroundColor,

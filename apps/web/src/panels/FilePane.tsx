@@ -127,6 +127,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 						if (!hasOsFileDrag(dataTransfer.types)) return null;
 						return readOsDropPaths(dataTransfer).then(dropText);
 					},
+					paths: dropText,
 				},
 				dirty: tab.edit !== undefined,
 				onDirtyChange: (dirty) => {

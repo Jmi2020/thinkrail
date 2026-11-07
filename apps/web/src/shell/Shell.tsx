@@ -29,6 +29,7 @@ import { SurveyWindow } from "../panels/SurveyWindow";
 import { useSettledRemovalNotice } from "../panels/settledRemovalNotice";
 import { Toaster } from "../panels/Toaster";
 import { useBranchStatus } from "../panels/useBranchStatus";
+import { useNativeFileDrops } from "../panels/useNativeFileDrops";
 import { useCreationChatHandoff, WorkspaceCreationView } from "../panels/WorkspaceCreation";
 import {
 	isChatWorkspace,
@@ -121,6 +122,7 @@ function ShellLayout() {
 	useAttentionNotifications();
 	useSettledRemovalNotice();
 	useContinuations();
+	useNativeFileDrops();
 	const status = useAppStore((s) => s.status);
 	const analyticsConsentOpen = useAppStore(selectAnalyticsConsentPromptOpen);
 	const onboardingActive = useAppStore(selectOnboardingActive);

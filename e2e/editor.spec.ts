@@ -5,8 +5,10 @@ import { expect, type Locator, type Page, test, type WebSocketRoute } from "@pla
 import {
 	createWorkspaceViaDialog,
 	dispatchDrag,
+	installNativeFileDropShell,
 	openFixtureProject,
 	openWorkspaceMenu,
+	pushNativeFileDropOn,
 	revealFirstProjectWorkspaces,
 	revealWorkbenchTool,
 	worktreeRows,
@@ -796,5 +798,25 @@ test("an open file accepts only file drags, and inserts a file:// URI list's pat
 
 	await expect(visibleEditor(page)).toContainText("const second = 2;src/in tree.ts");
 	await expect(visibleEditor(page)).toContainText("/elsewhere/out.ts");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+});
+
+test("a native file drop on an open file inserts its paths at the drop point", async ({ page }) => {
+	await installNativeFileDropShell(page);
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	writeFileSync(join(workspace.worktreePath, "edit.ts"), "const first = 1;\nconst second = 2;\n");
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: "edit.ts" }).dblclick();
+	const tab = page.getByTestId("editor-tab").filter({ hasText: "edit.ts" });
+	await expect(visibleEditor(page)).toContainText("const second");
+
+	const second = visibleEditor(page).locator(".view-line").filter({ hasText: "const second" });
+	const paths = [join(workspace.worktreePath, "src", "in tree.ts"), "/elsewhere/out.ts"];
+	await expect.poll(() => pushNativeFileDropOn(second, paths, 400)).toBe(true);
+
+	await expect(visibleEditor(page)).toContainText("const second = 2;src/in tree.ts");
+	await expect(visibleEditor(page)).toContainText("/elsewhere/out.ts");
+	await expect(visibleEditor(page)).toContainText("const first = 1;");
 	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
 });

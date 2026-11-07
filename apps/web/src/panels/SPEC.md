@@ -3777,8 +3777,21 @@ menu has closed, because a closing menu returns focus to its row; disabled
   host without the bridge, a Linux desktop, a stale pasteboard) toasts "Couldn't get the paths of the dropped
   files" and inserts nothing. The terminal pastes when the read settles and only while the pty is live; the
   editor's `drop.text` returns a promise for an OS drop and inserts at the drop-time position (see
-  [[module-resource-renderers]]). Nautilus on a current WebKitGTK offers no `Files` type, so its drops are
-  not accepted at all until the desktop shell gains a native drop hook.
+  [[module-resource-renderers]]). Nautilus on a current WebKitGTK offers no `Files` type, so none of the above
+  applies to its drops.
+- **Native file drops (Linux desktop).** A shell that resolves OS drops natively pushes each one through
+  `NativeDropBridge.subscribeFileDrops` as `NativeFileDrop { paths, x, y }` ([[module-desktop]]); `Shell` mounts
+  `useNativeFileDrops`, which subscribes once. `osDrop.ts` re-validates the push: 1–256 paths that are absolute
+  on the host platform and a finite point; anything else is ignored. It then takes `elementFromPoint(x, y)` and
+  dispatches a bubbling, cancelable `PathsDropEvent` ([[module-resource-renderers]]) there, so the view under
+  the drop point decides:
+  - the terminal root pastes the paths through the same `pastePaths` (`terminalPathsText`, live pty only);
+  - the editable Monaco view inserts `editing.drop.paths(absPaths)`, which is `FilePane`'s `editorPathsText`
+    text, at that client point;
+  - anywhere else nothing happens and no toast shows.
+
+  `isSafeDropPath` and the refused-count toast apply as for every other drop. The page's own DOM `drop` for the
+  same gesture carries only an empty `text/uri-list`, so the handlers above leave it to its defaults.
 - Heavy deps (Monaco / xterm) load via `React.lazy(() => import())` to stay out of the eager bundle.
   A lazy chunk that fails to load (or a render throw) is contained by the `components/ErrorBoundary` the
   **shell** wraps each region in (see `shell/SPEC.md`), so a single panel degrades instead of blanking the

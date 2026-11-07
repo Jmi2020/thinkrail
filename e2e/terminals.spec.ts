@@ -7,10 +7,12 @@ import {
 	closeSettings,
 	createWorkspaceViaDialog,
 	dispatchDrag,
+	installNativeFileDropShell,
 	openFixtureProject,
 	openSettingsSection,
 	openTerminal,
 	pseudoBackgroundColor,
+	pushNativeFileDrop,
 	revealFirstProjectWorkspaces,
 	revealWorkbenchTool,
 	runInTerminal,
@@ -1400,4 +1402,42 @@ test("a file drop the shell resolves pastes only when its basenames match the dr
 		page.getByTestId("toast").filter({ hasText: "Couldn't get the paths of the dropped files" }),
 	).toBeVisible();
 	await expect(visibleTerminalScreen(page)).not.toContainText("stale.txt");
+});
+
+test("a native file drop over the terminal types its quoted paths, and one elsewhere does nothing", async ({
+	page,
+}) => {
+	await installNativeFileDropShell(page);
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+	const box = await visibleTerminal(page).boundingBox();
+	const topbar = await page.getByTestId("topbar").boundingBox();
+	if (!box || !topbar) throw new Error("no terminal or topbar box");
+
+	expect(
+		await pushNativeFileDrop(page, {
+			paths: ["/tmp/linux drop/it's.txt", "/tmp/b.md"],
+			x: box.x + box.width / 2,
+			y: box.y + box.height / 2,
+		}),
+	).toBe(true);
+	await expect(visibleTerminalScreen(page)).toContainText(
+		"'/tmp/linux drop/it'\\''s.txt' '/tmp/b.md'",
+	);
+	await expect(visibleTerminal(page).locator(".xterm-helper-textarea")).toBeFocused();
+
+	expect(
+		await pushNativeFileDrop(page, {
+			paths: ["/tmp/elsewhere.txt"],
+			x: topbar.x + topbar.width / 2,
+			y: topbar.y + topbar.height / 2,
+		}),
+	).toBe(false);
+	expect(
+		await pushNativeFileDrop(page, { paths: ["relative.txt"], x: box.x + 20, y: box.y + 20 }),
+	).toBe(false);
+	await expect(page.getByTestId("toast")).toHaveCount(0);
+	await expect(visibleTerminalScreen(page)).not.toContainText("elsewhere.txt");
+	await expect(visibleTerminalScreen(page)).not.toContainText("relative.txt");
 });

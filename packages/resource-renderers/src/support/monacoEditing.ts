@@ -1,6 +1,6 @@
 import type { editor } from "monaco-editor/editor/editor.api.js";
 import * as monaco from "monaco-editor/editor/editor.api.js";
-import type { ResourceDrop } from "../registry";
+import { PathsDropEvent, type ResourceDrop } from "../registry";
 import { holdEditingSession } from "./editingSessions";
 import { createFileEditSession, type FileEditSession } from "./fileEditSession";
 import { createSessionModel } from "./monacoSetup";
@@ -84,6 +84,16 @@ export function attachTextDrop(
 	current: () => ResourceDrop | undefined,
 ): () => void {
 	let attached = true;
+	const insertAtClientPoint = (clientX: number, clientY: number) => {
+		const model = codeEditor.getModel();
+		const position = codeEditor.getTargetAtClientPoint(clientX, clientY)?.position;
+		return (text: string | null) => {
+			if (!attached || text === null || !model || !position || codeEditor.getModel() !== model) {
+				return;
+			}
+			insertTextAt(codeEditor, model.validatePosition(position), text);
+		};
+	};
 	const onDragOver = (event: DragEvent) => {
 		const drop = current();
 		if (!drop || !event.dataTransfer || !drop.accepts(event.dataTransfer.types)) return;
@@ -96,23 +106,25 @@ export function attachTextDrop(
 		if (!drop || !event.dataTransfer || !drop.accepts(event.dataTransfer.types)) return;
 		event.preventDefault();
 		event.stopPropagation();
-		const model = codeEditor.getModel();
-		const position = codeEditor.getTargetAtClientPoint(event.clientX, event.clientY)?.position;
-		const insert = (text: string | null) => {
-			if (!attached || text === null || !model || !position || codeEditor.getModel() !== model) {
-				return;
-			}
-			insertTextAt(codeEditor, model.validatePosition(position), text);
-		};
+		const insert = insertAtClientPoint(event.clientX, event.clientY);
 		const text = drop.text(event.dataTransfer);
 		if (typeof text === "string" || text === null) insert(text);
 		else void text.then(insert, () => {});
 	};
+	const onPathsDrop = (event: Event) => {
+		const drop = current();
+		if (!(event instanceof PathsDropEvent) || !drop?.paths) return;
+		event.preventDefault();
+		event.stopPropagation();
+		insertAtClientPoint(event.clientX, event.clientY)(drop.paths(event.paths));
+	};
 	container.addEventListener("dragover", onDragOver, true);
 	container.addEventListener("drop", onDrop, true);
+	container.addEventListener(PathsDropEvent.type, onPathsDrop, true);
 	return () => {
 		attached = false;
 		container.removeEventListener("dragover", onDragOver, true);
 		container.removeEventListener("drop", onDrop, true);
+		container.removeEventListener(PathsDropEvent.type, onPathsDrop, true);
 	};
 }

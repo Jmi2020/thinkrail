@@ -33,8 +33,8 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   (idempotent; the first call's options win). `BundledRendererOptions.interactiveHtml` lists the path globs
   whose HTML gets the Interactive candidate (below); the host passes them because only it knows where its
   agents write mockups. It also exports `LFS_POINTER_MIME` (the media type the LFS renderer claims, so a host
-  never re-spells it), and the editing session registry `editingSession` / `releaseEditingSession` /
-  `EditingSession` (below).
+  never re-spells it), `PathsDropEvent` (paths a host drops at a client point without a DOM drag, below), and
+  the editing session registry `editingSession` / `releaseEditingSession` / `EditingSession` (below).
   `diffRendererCapabilities` returns, from a path alone (before content loads), the capabilities of the
   diff renderer it would resolve to — inferring the text/binary split from the path's MIME so known image
   and PDF paths resolve to their layout-less renderers; MIME inference itself stays module-internal. A pane
@@ -152,7 +152,7 @@ package — reports through the same model listener, so an in-package insert nee
 the tab dirty. `content` always stays the **saved** text, so rendered views next to a source view show what
 is on disk.
 
-`ResourceEditing.drop` (optional: `accepts(types)`, `text(dataTransfer)`) lets a host offer text for a drag
+`ResourceEditing.drop` (optional: `accepts(types)`, `text(dataTransfer)`, `paths?(absPaths)`) lets a host offer text for a drag
 dropped on the editable Monaco view. The package stays app-agnostic: it only asks the host for the text,
 inserts it at the drop point (`getTargetAtClientPoint` → `executeEdits`, so the tab turns dirty through the
 normal model listener), as its own undo step, and moves the caret after it. `text` may return a promise when the
@@ -160,7 +160,11 @@ host must ask elsewhere (an OS file drop): the view takes the position at drop t
 resolves, clamped to the model, only if the editor is still mounted with the same model; a rejected promise
 inserts nothing. Monaco's own `DragAndDropObserver` calls `preventDefault` on every `dragover` over the
 editor's container, so the hook claims an accepted drag by stopping its propagation, and a drag the host does not
-accept passes through untouched. Without `editing`
+accept passes through untouched. A host can also deliver absolute paths at a client point without any DOM drag
+(the Linux desktop's native file drop): it dispatches a bubbling, cancelable **`PathsDropEvent`**
+(`paths`, `clientX`, `clientY`) at the element under the point. The view claims it only when the host's drop
+offers the optional `paths(absPaths)`, and inserts that text at the client point the same way, synchronously.
+Without `editing`
 (read-only, binary, LFS, phone) the view takes no drop.
 
 Renderer implementations are never exported; they stay behind each registration's dynamic

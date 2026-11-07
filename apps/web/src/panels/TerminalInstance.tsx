@@ -13,6 +13,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { flushSync } from "react-dom";
 import "@xterm/xterm/css/xterm.css";
 import { i18n, useT } from "@thinkrail/locales/react";
+import { PathsDropEvent } from "@thinkrail/resource-renderers";
 import { Button } from "@thinkrail/ui/button";
 import { type ResolvedFont, resolveFont, watchFont } from "@thinkrail/ui/fonts";
 import { onThemeSwap } from "@thinkrail/ui/theme";
@@ -520,11 +521,18 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 				void readOsDropPaths(event.dataTransfer).then((paths) => pastePaths(paths));
 			}
 		};
+		const onPathsDrop = (event: Event) => {
+			if (!(event instanceof PathsDropEvent)) return;
+			event.preventDefault();
+			pastePaths(event.paths);
+		};
 		root.addEventListener("dragover", onDragOver);
 		root.addEventListener("drop", onDrop);
+		root.addEventListener(PathsDropEvent.type, onPathsDrop);
 		return () => {
 			root.removeEventListener("dragover", onDragOver);
 			root.removeEventListener("drop", onDrop);
+			root.removeEventListener(PathsDropEvent.type, onPathsDrop);
 		};
 	}, []);
 	const retry = useCallback(() => reattachRef.current?.(), []);
