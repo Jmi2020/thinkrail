@@ -33,9 +33,8 @@ const context: PathDragContext = {
 };
 
 function startDrag(path = "src/a b.ts", workspaceId = "w1") {
-	Reflect.set(globalThis, "document", { addEventListener: () => {} });
 	const transfer = fakeTransfer();
-	writePathDrag(transfer, [{ workspaceId, path, isDir: false }]);
+	writePathDrag(transfer, [{ workspaceId, path, isDir: false }], { addEventListener: () => {} });
 	return transfer;
 }
 

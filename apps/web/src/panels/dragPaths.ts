@@ -60,9 +60,13 @@ export function isSafeDropPath(path: string, platform: HostPlatform | null): boo
 	return true;
 }
 
-export function writePathDrag(dataTransfer: DataTransfer, items: readonly PathDragItem[]): void {
+export function writePathDrag(
+	dataTransfer: DataTransfer,
+	items: readonly PathDragItem[],
+	dragEnd: Pick<EventTarget, "addEventListener"> = document,
+): void {
 	activeNonce = crypto.randomUUID();
-	document.addEventListener("dragend", clearActiveDrag, { capture: true, once: true });
+	dragEnd.addEventListener("dragend", clearActiveDrag, { capture: true, once: true });
 	dataTransfer.setData(PATH_DRAG_MIME, JSON.stringify({ nonce: activeNonce, items }));
 	dataTransfer.setData("text/plain", items.map((item) => item.path).join("\n"));
 	dataTransfer.effectAllowed = "copy";
