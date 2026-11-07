@@ -1628,7 +1628,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     ring** whose arc fills by the level's rank among the model's reasoning levels (`effortShare`, the bars'
     scale; empty for off) in the level's tone. Hover names `model · effort`; a click opens the same picker
     popover. It stops focus propagation like the island bubbles, so choosing a model never opens the field,
-    even over an unfocused draft. Expanded, it is gone: the footer has the picker. With no current model it
+    even over an unfocused draft. Expanded, it is gone: the footer has the picker. The **Plan** chip, when
+    the host offers plan mode, follows it in both places (see *Plan mode*). With no current model it
     is a labelled **Select model** chip (review finding, 2026-12), and under a 320px chat it hides so the
     island keeps Stop and Send.
   - **Content**: field (placeholder or the draft's first line) ·
@@ -1686,7 +1687,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     island (`island`) or in the footer (`footer`); in the island placement the bubbles' fieldset stops
     focus propagation, so a card never counts as using the field. In the footer the bubbles sit just
     before the controls (user-settled 2026-12, round 5: they must not get lost when the box expands). When
-    the footer runs short the model picker first folds into its bubble trigger (under 120px left for it),
+    the footer runs short the model picker first folds into its bubble trigger (under 120px left for it
+    once the Plan chip beside it is counted),
     and only when even that does not fit do the bubbles take a row of their own above the footer
     (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
     resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
@@ -1792,6 +1794,26 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   awaits `session.abort` (the ack means idle) then performs an ordinary idle send — the partial reply
   stays in the transcript marked aborted, and messages still queued keep their lanes (they deliver in
   the run the interrupt starts). Rejection restores the draft like other streaming sends.
+- **Plan mode** (`Composer` + `ChatView`; host side: [[submodule-server-agent-plan-mode]]) — the
+  **Plan** chip (`composer-plan-mode`, `aria-pressed`) follows the model control and is
+  highlighted (soft primary, filled icon) while the chat is in plan mode; its tooltip names the shortcut,
+  and the placeholder says the agent will plan before it builds. In the *Idle island* it sits beside the
+  model bubble, inside the bubble's span — so `islandNeedsOwnRow` counts it as part of the model width,
+  it stops focus propagation like the bubble (pressing it never expands the box) and hides with it under a
+  320px chat — framed like the bubble (6px radius, the island's height); in the expanded box it sits
+  beside the footer's model · effort pill, and its width comes off the pill's room in `footerFit`
+  (`leading`), so the pill folds into its bubble before the chip could push Send out. Exactly one of the
+  two is mounted at a time, so the test id stays unique. **Shift+Tab in an empty composer**
+  toggles it, as in Claude Code: the branch runs after the IME guard, after every slot / mention /
+  slash-menu branch (each of which owns Tab while active) and after the plain Shift+Tab that goes to a
+  waiting docked question or to the attachment chips (`onShiftTabOut`, `composerShiftTabOut`) — those
+  keep the key when they take it — only when the draft is exactly `""`, and prevents the default so focus
+  stays in the field; a non-empty draft keeps Shift+Tab's ordinary focus move. `ChatView.onTogglePlanMode` copies `onSelectThinking`: an optimistic `setPlanMode` in the store,
+  `session.setPlanMode`, rollback plus an error toast if the host refuses (only when the store still
+  holds the optimistic value). `SessionRuntime.planMode` is seeded from `SessionSummary.planMode` (absent ⇒
+  off) and follows the host's `plan_mode_changed` event — the Approve button of the `exit_plan_mode` card
+  ([[module-ext-plan-mode]]) turns it off that way. Both controls are withheld from a host below
+  `PLAN_MODE_PROTOCOL_VERSION` (`selectSupportsPlanMode`).
 - **History overlay: zoomed preview pane + scope picker** (`HistoryOverlay.tsx`) — `Tab` grows the
   compact single-column overlay into a **two-pane** `zoomed` layout: the existing Prompts/Messages
   sections list stays on the left (~55% width, `data-testid="history-results"` — keyboard nav,

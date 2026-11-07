@@ -20,6 +20,7 @@ import {
 	type McpServerResourceSummary,
 	MODEL_PICKER_PROTOCOL_VERSION,
 	ONBOARDING_PROTOCOL_VERSION,
+	PLAN_MODE_PROTOCOL_VERSION,
 	PROJECT_CLONE_PROTOCOL_VERSION,
 	PROJECT_TRUST_PROTOCOL_VERSION,
 	type Project,
@@ -252,6 +253,10 @@ export function selectInstalledWebHalves(
 				]
 			: [],
 	);
+}
+
+export function selectSupportsPlanMode(state: ProtocolState): boolean {
+	return state.protocolVersion !== null && state.protocolVersion >= PLAN_MODE_PROTOCOL_VERSION;
 }
 
 export function selectSupportsMcp(state: ProtocolState): boolean {

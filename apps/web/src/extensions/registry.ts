@@ -2,6 +2,7 @@ import askUserQuestion from "@thinkrail/ext-ask-user-question/web";
 import hintMode from "@thinkrail/ext-hint-mode/web";
 import nextSteps from "@thinkrail/ext-next-steps/web";
 import outputs from "@thinkrail/ext-outputs/web";
+import planMode from "@thinkrail/ext-plan-mode/web";
 import sessionInsights from "@thinkrail/ext-session-insights/web";
 import visualize from "@thinkrail/ext-visualize/web";
 import type {
@@ -18,6 +19,7 @@ export const webExtensions: readonly WebExtension[] = [
 	nextSteps,
 	outputs,
 	sessionInsights,
+	planMode,
 ];
 
 export interface RegisteredPanel {

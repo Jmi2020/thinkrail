@@ -35,6 +35,16 @@ test("a short footer first folds the model picker into its bubble, then moves th
 	});
 });
 
+test("the Plan chip beside the picker takes its width from the picker's room", () => {
+	const row = { available: 300, controls: 156, space: 4, bubbles: 0 };
+	expect(footerFit({ ...row, leading: 20 })).toEqual({ ownRow: false, compactPicker: false });
+	expect(footerFit({ ...row, leading: 21 })).toEqual({ ownRow: false, compactPicker: true });
+	expect(footerFit({ ...row, bubbles: 108, leading: 1 })).toEqual({
+		ownRow: true,
+		compactPicker: false,
+	});
+});
+
 test("the island's bubbles take a row of their own only when the island would drop under its minimum", () => {
 	const row = { available: 600, model: 36, space: 4 };
 	expect(islandNeedsOwnRow({ ...row, bubbles: 0, available: 100 })).toBe(false);

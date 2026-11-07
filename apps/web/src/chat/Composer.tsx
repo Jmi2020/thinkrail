@@ -5,6 +5,8 @@ import {
 	RiFileLine as FileIcon,
 	RiFolderLine as FolderIcon,
 	RiHistoryLine as History,
+	RiRoadMapLine as PlanModeOff,
+	RiRoadMapFill as PlanModeOn,
 	RiSparkling2Line as Sparkles,
 	RiStopFill as StopFill,
 } from "@remixicon/react";
@@ -162,13 +164,16 @@ export function footerFit({
 	bubbles,
 	controls,
 	space,
+	leading = 0,
 }: {
 	available: number;
 	bubbles: number;
 	controls: number;
 	space: number;
+	/** What shares the picker's cell beside it (the Plan chip), so the picker gets the rest. */
+	leading?: number;
 }): FooterFit {
-	const beside = available - controls - space;
+	const beside = available - controls - space - leading;
 	const rest = bubbles > 0 ? beside - bubbles - space : beside;
 	if (rest >= PICKER_MIN_WIDTH) return { ownRow: false, compactPicker: false };
 	if (bubbles === 0 || rest >= PICKER_BUBBLE_WIDTH) return { ownRow: false, compactPicker: true };
@@ -211,12 +216,15 @@ function useFooterFit(
 	shellRef: { current: HTMLElement | null },
 	bubblesRef: { current: HTMLElement | null },
 	controlsRef: { current: HTMLElement | null },
+	leadingRef: { current: HTMLElement | null },
+	hasLeading: boolean,
 ): FooterFit {
 	const [fit, setFit] = useState(FULL_FOOTER);
 	useLayoutEffect(() => {
 		const shell = shellRef.current;
 		const bubbles = bubblesRef.current;
 		const controls = controlsRef.current;
+		const leading = hasLeading ? leadingRef.current : null;
 		if (!active || !shell || !controls) return;
 		const measure = () => {
 			const next = footerFit({
@@ -224,6 +232,7 @@ function useFooterFit(
 				bubbles: bubbles?.getBoundingClientRect().width ?? 0,
 				controls: controls.getBoundingClientRect().width,
 				space: Number.parseFloat(getComputedStyle(controls).marginLeft),
+				leading: leading?.getBoundingClientRect().width ?? 0,
 			});
 			setFit((prev) =>
 				prev.ownRow === next.ownRow && prev.compactPicker === next.compactPicker ? prev : next,
@@ -231,9 +240,10 @@ function useFooterFit(
 		};
 		measure();
 		const observer = new ResizeObserver(measure);
-		for (const element of [shell, bubbles, controls]) if (element) observer.observe(element);
+		for (const element of [shell, bubbles, controls, leading])
+			if (element) observer.observe(element);
 		return () => observer.disconnect();
-	}, [active, shellRef, bubblesRef, controlsRef]);
+	}, [active, shellRef, bubblesRef, controlsRef, leadingRef, hasLeading]);
 	return active ? fit : FULL_FOOTER;
 }
 
@@ -363,6 +373,8 @@ interface ComposerProps {
 	onSlashActive: (active: boolean) => void;
 	onSelectModel: (selection: ModelSelection) => void;
 	onSelectThinking: (level: ThinkingLevel) => void;
+	planMode: boolean;
+	onTogglePlanMode?: (() => void) | undefined;
 	onSubmit: (
 		text: string,
 		attachments: ChatAttachment[],
@@ -428,6 +440,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onSlashActive,
 		onSelectModel,
 		onSelectThinking,
+		planMode,
+		onTogglePlanMode,
 		onSubmit,
 		onAbort,
 		onEnterTranscript,
@@ -479,6 +493,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const modelBubbleRef = useRef<HTMLSpanElement>(null);
 	const islandBubblesRef = useRef<HTMLDivElement>(null);
 	const controlsRef = useRef<HTMLDivElement>(null);
+	const footerPlanRef = useRef<HTMLSpanElement>(null);
 	const [draftNeedsExpansion, setDraftNeedsExpansion] = useState(false);
 	const expanded = isStreaming || draftNeedsExpansion;
 	const syncBackdropScroll = useCallback(() => {
@@ -587,7 +602,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		focusInside,
 		empty,
 	});
-	const footer = useFooterFit(!collapsed, shellRef, footerBubblesRef, controlsRef);
+	const footer = useFooterFit(
+		!collapsed,
+		shellRef,
+		footerBubblesRef,
+		controlsRef,
+		footerPlanRef,
+		onTogglePlanMode !== undefined,
+	);
 	const islandOwnRow = useIslandRow(
 		collapsed && background !== undefined,
 		islandRowRef,
@@ -866,6 +888,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			e.preventDefault();
 			return;
 		}
+		if (shiftTabOut && value === "" && onTogglePlanMode) {
+			e.preventDefault();
+			onTogglePlanMode();
+			return;
+		}
 		if (
 			onScrollTranscript &&
 			fixed &&
@@ -941,6 +968,29 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	);
 	const refocusField = () => focusSelection(caret);
 	const islandControl = collapsed ? (top ? "s" : "m") : undefined;
+	const planChip = onTogglePlanMode ? (
+		<Button
+			variant={planMode ? "soft-primary" : "ghost"}
+			size="m"
+			iconLeft={planMode ? PlanModeOn : PlanModeOff}
+			data-testid="composer-plan-mode"
+			data-active={planMode}
+			aria-pressed={planMode}
+			tooltip={t("chat.composer.planModeTooltip")}
+			onClick={onTogglePlanMode}
+			className={cn(
+				"shrink-0",
+				collapsed &&
+					cn(
+						"rounded-md",
+						top ? "h-24" : "h-36 px-12",
+						!planMode && "border-control-border-default bg-control-bg",
+					),
+			)}
+		>
+			{t("chat.composer.planMode")}
+		</Button>
+	) : null;
 	const pickerProps = {
 		models,
 		current: currentModel,
@@ -1106,7 +1156,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					<span
 						ref={modelBubbleRef}
 						role="none"
-						className="flex shrink-0 @max-xs:hidden"
+						className="flex shrink-0 gap-4 @max-xs:hidden"
 						onFocus={stopFocus}
 						onBlur={stopFocus}
 					>
@@ -1119,6 +1169,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								top ? "size-24 p-2" : "size-36 p-4",
 							)}
 						/>
+						{planChip}
 					</span>
 				) : null}
 				<div
@@ -1179,6 +1230,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										)
 							}
 						/>
+						{planChip && !collapsed ? (
+							<span ref={footerPlanRef} className="flex shrink-0">
+								{planChip}
+							</span>
+						) : null}
 					</div>
 					{activity && !collapsed ? (
 						<div
@@ -1290,9 +1346,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										? t("chat.composer.placeholderQuestion")
 										: isStreaming
 											? t("chat.composer.placeholderStreaming")
-											: expanded && !collapsed
-												? t("chat.composer.placeholderExpanded")
-												: t("chat.composer.placeholder")
+											: planMode && onTogglePlanMode
+												? t("chat.composer.placeholderPlanMode")
+												: expanded && !collapsed
+													? t("chat.composer.placeholderExpanded")
+													: t("chat.composer.placeholder")
 							}
 							className={cn(
 								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted",

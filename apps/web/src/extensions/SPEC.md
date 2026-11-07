@@ -4,7 +4,7 @@ type: submodule-design
 status: draft
 title: Web extension composition registry and installed-extension runtime
 parent: module-web
-depends-on: [module-extension-api, module-ext-visualize, module-ext-ask-user-question, module-ext-hint-mode, module-ext-session-insights]
+depends-on: [module-extension-api, module-ext-visualize, module-ext-ask-user-question, module-ext-hint-mode, module-ext-session-insights, module-ext-plan-mode]
 references: [submodule-web-chat, submodule-web-shell, module-thinkrail-extensions, module-resource-renderers, module-ui]
 tags: [public-surface-checked]
 ---

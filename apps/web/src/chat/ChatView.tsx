@@ -41,6 +41,7 @@ import {
 	selectQuestionMayClaimFocus,
 	selectSkillsStale,
 	selectSupportsMcp,
+	selectSupportsPlanMode,
 	selectSupportsServerFallbackRepair,
 	selectWorkspaceById,
 	toast,
@@ -181,6 +182,8 @@ export default function ChatView({
 	const thinkingLevel = useAppStore(
 		(s) => s.sessions[sessionId]?.thinkingLevel ?? EMPTY_RUNTIME.thinkingLevel,
 	);
+	const planMode = useAppStore((s) => s.sessions[sessionId]?.planMode ?? false);
+	const supportsPlanMode = useAppStore(selectSupportsPlanMode);
 	const extUiStatus = useAppStore(
 		(s) => s.sessions[sessionId]?.extUiStatus ?? EMPTY_RUNTIME.extUiStatus,
 	);
@@ -548,6 +551,19 @@ export default function ChatView({
 		pairSelection.current += 1;
 		useAppStore.getState().setThinkingLevel(sessionId, level);
 		void requestLevel(level, thinkingLevel);
+	};
+
+	const onTogglePlanMode = () => {
+		const on = !planMode;
+		useAppStore.getState().setPlanMode(sessionId, on);
+		getTransport()
+			.request("session.setPlanMode", { sessionId, on })
+			.catch((error: unknown) => {
+				if (useAppStore.getState().sessions[sessionId]?.planMode === on) {
+					useAppStore.getState().setPlanMode(sessionId, !on);
+				}
+				toast.error(errorText(error), translate("chat.view.planModeChangeFailed"));
+			});
 	};
 
 	const onSelectModel = ({ model, level }: ModelSelection) => {
@@ -944,6 +960,8 @@ export default function ChatView({
 			onSlashActive={setSlashActive}
 			onSelectModel={onSelectModel}
 			onSelectThinking={onSelectThinking}
+			planMode={planMode}
+			onTogglePlanMode={supportsPlanMode ? onTogglePlanMode : undefined}
 			onSubmit={onSubmit}
 			onAbort={onAbort}
 			onEnterTranscript={() => transcriptRef.current?.focusNewest()}

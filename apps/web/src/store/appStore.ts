@@ -652,6 +652,7 @@ export interface SessionRuntime {
 	queue: SessionQueueState;
 	model: WireModel | null;
 	thinkingLevel: ThinkingLevel;
+	planMode: boolean;
 	eventRevision: number;
 	syncedConnectionGeneration: number;
 	stats: SessionStats | null;
@@ -690,6 +691,7 @@ function newRuntime(
 		queue: EMPTY_QUEUE,
 		model,
 		thinkingLevel,
+		planMode: false,
 		eventRevision: 0,
 		syncedConnectionGeneration,
 		stats: null,
@@ -1096,6 +1098,8 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 			return clearRetryTurns(rt, "summarization");
 		case "thinking_level_changed":
 			return { ...rt, thinkingLevel: event.level };
+		case "plan_mode_changed":
+			return { ...rt, planMode: event.on };
 		default:
 			return rt;
 	}
@@ -1711,6 +1715,7 @@ interface AppState {
 	dropModelsFreshness: () => void;
 	setCurrentModel: (sessionId: string, model: WireModel) => void;
 	setThinkingLevel: (sessionId: string, level: ThinkingLevel) => void;
+	setPlanMode: (sessionId: string, on: boolean) => void;
 	setStats: (sessionId: string, stats: SessionStats) => void;
 	invalidateSessionStats: (sessionId: string) => void;
 	setCommands: (sessionId: string, commands: SlashCommandInfo[]) => void;
@@ -2555,6 +2560,7 @@ function installedRuntime(
 ): Pick<AppState, "sessions"> & Partial<Pick<AppState, "skillsSyncedTickBySession">> {
 	const runtime: SessionRuntime = {
 		...newRuntime(summary.model, summary.thinkingLevel, s.connectionGeneration),
+		planMode: summary.planMode ?? false,
 		turns: hydrated.turns,
 		toolResults: hydrated.toolResults,
 		toolResponses: hydrated.toolResponses,
@@ -5010,6 +5016,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				queue: summary.queue ?? EMPTY_QUEUE,
 				model: summary.model,
 				thinkingLevel: summary.thinkingLevel,
+				planMode: summary.planMode ?? false,
 				hostState:
 					summary.state ??
 					s.sessionStateByWorkspace[summary.workspaceId]?.[summary.sessionId]?.state ??
@@ -5166,6 +5173,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, model }))),
 	setThinkingLevel: (sessionId, level) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, thinkingLevel: level }))),
+	setPlanMode: (sessionId, on) =>
+		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, planMode: on }))),
 	setStats: (sessionId, stats) => set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, stats }))),
 	invalidateSessionStats: (sessionId) =>
 		set((s) =>

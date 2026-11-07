@@ -647,6 +647,36 @@ test("hydrateSession seeds the queue from the summary snapshot", () => {
 	expect(rt("q2").queue).toEqual({ steering: [], followUp: [] });
 });
 
+test("plan mode seeds from the summary, follows the host's event and the optimistic toggle", () => {
+	const store = useAppStore.getState();
+	useAppStore.setState({ activeWorkspaceId: "ws1" });
+	const summary: SessionSummary = {
+		sessionId: "plan1",
+		workspaceId: "ws1",
+		title: "Chat",
+		model: null,
+		thinkingLevel: "medium",
+		planMode: true,
+		isStreaming: false,
+		messageCount: 0,
+		updatedAt: 0,
+		live: true,
+	};
+	store.hydrateSession(summary, emptyHydration());
+	expect(rt("plan1").planMode).toBe(true);
+	const { planMode, ...olderHost } = summary;
+	void planMode;
+	store.hydrateSession({ ...olderHost, sessionId: "plan2" }, emptyHydration());
+	expect(rt("plan2").planMode).toBe(false);
+
+	store.openChatSession("ws1", "plan3", null, "medium");
+	expect(rt("plan3").planMode).toBe(false);
+	store.handlePiEvent({ type: "plan_mode_changed", on: true }, "plan3");
+	expect(rt("plan3").planMode).toBe(true);
+	store.setPlanMode("plan3", false);
+	expect(rt("plan3").planMode).toBe(false);
+});
+
 test("Pi's expanded skill echo replaces its matching optimistic slash command in place", () => {
 	const expanded =
 		'<skill name="review" location="/repo/.pi/skills/review/SKILL.md">\nReferences are relative to /repo/.pi/skills/review.\n\n# Review\n\nInspect the diff.\n</skill>\n\nFocus on src/app.ts.';

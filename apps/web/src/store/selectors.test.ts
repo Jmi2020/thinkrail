@@ -3,6 +3,7 @@ import {
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
 	MODEL_PICKER_PROTOCOL_VERSION,
+	PLAN_MODE_PROTOCOL_VERSION,
 	type Project,
 	SEARCH_PROTOCOL_VERSION,
 	type SessionState,
@@ -64,6 +65,7 @@ import {
 	selectSessionNeedsAttention,
 	selectSkillsStale,
 	selectSupportsModelPicker,
+	selectSupportsPlanMode,
 	selectUnnamedChatFirstPrompts,
 	selectWorkspaceIsRunning,
 	selectWorkspaceNeedsAttention,
@@ -1013,6 +1015,14 @@ describe("selectSupportsModelPicker", () => {
 		expect(selectSupportsModelPicker({ protocolVersion: MODEL_PICKER_PROTOCOL_VERSION })).toBe(
 			true,
 		);
+	});
+});
+
+describe("selectSupportsPlanMode", () => {
+	test("requires a connected host at or above the plan-mode protocol", () => {
+		expect(selectSupportsPlanMode({ protocolVersion: null })).toBe(false);
+		expect(selectSupportsPlanMode({ protocolVersion: PLAN_MODE_PROTOCOL_VERSION - 1 })).toBe(false);
+		expect(selectSupportsPlanMode({ protocolVersion: PLAN_MODE_PROTOCOL_VERSION })).toBe(true);
 	});
 });
 
