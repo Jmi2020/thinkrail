@@ -1,6 +1,7 @@
 import { RiRoadMapLine as PlanModeOff, RiRoadMapFill as PlanModeOn } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
+import { useState } from "react";
 
 export function PlanModeChip({
 	on,
@@ -14,6 +15,12 @@ export function PlanModeChip({
 	shortcut?: boolean;
 }) {
 	const t = useT();
+	const [shown, setShown] = useState(on);
+	const [changed, setChanged] = useState(false);
+	if (shown !== on) {
+		setShown(on);
+		setChanged(true);
+	}
 	return (
 		<>
 			<Button
@@ -32,7 +39,7 @@ export function PlanModeChip({
 				{t("chat.composer.planMode")}
 			</Button>
 			<span role="status" aria-live="polite" className="sr-only" data-testid={`${testId}-status`}>
-				{on ? t("chat.composer.planModeOn") : t("chat.composer.planModeOff")}
+				{changed ? t(on ? "chat.composer.planModeOn" : "chat.composer.planModeOff") : null}
 			</span>
 		</>
 	);

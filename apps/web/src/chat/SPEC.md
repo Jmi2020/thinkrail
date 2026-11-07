@@ -1806,7 +1806,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   two is mounted at a time, so the test id stays unique. The chip carries a visually hidden
   `role="status"` live region ("Plan mode on" / "Plan mode off", `composer-plan-mode-status`), so a
   screen reader hears every change — the chip, Shift+Tab, or an approved plan — and not only the
-  `aria-pressed` flip. The same chip in `NewWorkspaceDialog` picks plan mode before a chat exists (see
+  `aria-pressed` flip. The region stays empty until the first change after mount, so opening a chat
+  announces nothing and the hidden text never overflows its 1px box. The same chip in `NewWorkspaceDialog` picks plan mode before a chat exists (see
   `panels/SPEC.md`). **Shift+Tab in an empty composer**
   toggles it, as in Claude Code: the branch runs after the IME guard, after every slot / mention /
   slash-menu branch (each of which owns Tab while active) and after the plain Shift+Tab that goes to a

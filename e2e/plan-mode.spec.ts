@@ -190,7 +190,6 @@ test("a new workspace's chat starts in plan mode when Plan is picked before its 
 	if (!sessionId) throw new Error("the chat tab carries no session id");
 	const chip = page.getByTestId("composer-plan-mode");
 	await expect(chip).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByTestId("composer-plan-mode-status")).toHaveText("Plan mode on");
 	await expect.poll(() => hostPlanModeAnywhere(page, sessionId)).toBe(true);
 
 	await chip.click();
