@@ -14,6 +14,16 @@ import "monaco-editor/features/unicodeHighlighter/register.js";
 import "monaco-editor/features/wordHighlighter/register.js";
 import "monaco-editor/features/quickCommand/register.js";
 import "monaco-editor/features/gotoLine/register.js";
+import "monaco-editor/features/wordOperations/register.js";
+import "monaco-editor/features/wordPartOperations/register.js";
+import "monaco-editor/features/linesOperations/register.js";
+import "monaco-editor/features/comment/register.js";
+import "monaco-editor/features/multicursor/register.js";
+import "monaco-editor/features/caretOperations/register.js";
+import "monaco-editor/features/smartSelect/register.js";
+import "monaco-editor/features/cursorUndo/register.js";
+import "monaco-editor/features/indentation/register.js";
+import "monaco-editor/features/dnd/register.js";
 import { fontsLoaded, fontsRevision, type ResolvedFont, resolveFont } from "@thinkrail/ui/fonts";
 import {
 	type ReadingCommand,
@@ -24,7 +34,7 @@ import { onThemeSwap } from "@thinkrail/ui/theme";
 import type { Environment, editor } from "monaco-editor/editor/editor.api.js";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import editorWorker from "monaco-editor/editor/editor.worker?worker";
-import type { ResourceCodeHost, ResourceCodeLanguage } from "../host";
+import type { ResourceCodeComments, ResourceCodeHost, ResourceCodeLanguage } from "../host";
 import { readingAnchor } from "./codeReading";
 import { editorLanguages } from "./editorLanguages";
 import { editorWrappingOptions } from "./editorWrapping";
@@ -51,6 +61,13 @@ const BRACKETS: [string, string][] = [
 	["{", "}"],
 ];
 
+function languageComments(comments: ResourceCodeComments): monaco.languages.CommentRule {
+	return {
+		...(comments.line ? { lineComment: comments.line } : {}),
+		...(comments.block ? { blockComment: [comments.block[0], comments.block[1]] } : {}),
+	};
+}
+
 function registerLanguages(languages: readonly ResourceCodeLanguage[]): void {
 	const registered = new Set(monaco.languages.getLanguages().map((language) => language.id));
 	for (const language of languages) {
@@ -66,6 +83,7 @@ function registerLanguages(languages: readonly ResourceCodeLanguage[]): void {
 		monaco.languages.setLanguageConfiguration(language.id, {
 			brackets: BRACKETS,
 			colorizedBracketPairs: BRACKETS,
+			...(language.comments ? { comments: languageComments(language.comments) } : {}),
 		});
 	}
 }

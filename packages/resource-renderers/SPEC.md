@@ -164,7 +164,8 @@ A host wraps renderers in `ResourceHostProvider` with one static `ResourceHost` 
 
 - `markdown` — the component that renders markdown (`ResourceMarkdownProps`); the document preview, rendered
   diff and notebook cells pass their plugins and components through it.
-- `code` — the code-highlighting host (the `languages` catalog, `languageId` canonicalization, `editorTheme`
+- `code` — the code-highlighting host (the `languages` catalog with optional `comments` syntax, `languageId`
+  canonicalization, `editorTheme`
   with Monaco rules and colors from CSS variables, and `pierreTheme`). Monaco is page-global: the first preload `warm` or
   `MonacoEditor` initializes it from its host's `code` once (`ensureMonaco`, synchronous after the Monaco
   chunk loads), and every later editor reuses that setup. `ensureMonaco` owns the one page-lifetime theme
@@ -896,9 +897,17 @@ content's own height.
   A review focus that arrives with the mount jumps to its line (`revealLineNow`, an immediate scroll): a
   smooth scroll started before the editor's first layout can stop short, and the handled focus is not
   retried, so the card stayed off screen. A focus on a mounted editor still scrolls smoothly.
-  Monaco is imported from `editor.api` with only the reading contributions (find, folding, bracket matching,
+  Monaco is imported from `editor.api` with the reading contributions (find, folding, bracket matching,
   context menu/copy, links, hover, word highlighting, sticky scroll, go-to-line/command palette, read-only
-  messaging and Unicode highlighting); keeping word highlighting preserves F7. Each contribution loads through
+  messaging and Unicode highlighting); keeping word highlighting preserves F7. Because file tabs are editable,
+  it also loads the plain-text editing contributions an editor user expects from the keyboard: word and
+  word-part movement and deletion (Option/Ctrl+arrows, Option/Ctrl+Backspace), line operations (move, copy,
+  delete, indent), comment toggling, multi-cursor (Mod+D, Mod+Shift+L), caret transposition, smart select,
+  cursor undo, indentation and drag-to-move a selection. They are core editing commands, not language
+  services, and a read-only editor refuses their edits. Monaco 0.57 keeps them outside the core, and the
+  browser's own caret moves cannot stand in for them: Monaco mirrors the textarea selection only on Chrome,
+  and the macOS app is WKWebView. Each catalog language gets its bracket pairs and, from the host's
+  `ResourceCodeLanguage`, its `comments` syntax, which Mod+/ needs. Each contribution loads through
   its typed `monaco-editor/features/<name>/register.js` entry, because Monaco's `exports` map closes the deep
   `esm/vs/...` paths. The editor core loads `coreCommands` itself. `codicon-modifiers.css` is not exported, so
   codicon spin animations (only hover loading icons here) stay static. The TS/JS/JSON/CSS/HTML

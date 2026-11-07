@@ -545,3 +545,35 @@ test("saving text typed and erased back by hand clears the dot", async ({ page }
 	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
 	expect(readFileSync(path, "utf8")).toBe("export const value = 1;\n");
 });
+
+test("editing keys work in a file tab: word delete, add next occurrence, toggle comment", {
+	tag: "@webkit",
+}, async ({ page }) => {
+	const { path, tab } = await openEditableFile(page, "foo = 1;\n");
+	writeFileSync(path, "foo = 1;\nfoo += 1; // trailing word\n");
+	await expect(visibleEditor(page)).toContainText("trailing word", { timeout: 10_000 });
+	const apple = await page.evaluate(() => navigator.userAgent.includes("Macintosh"));
+
+	await typeAtLineEnd(page, "foo += 1; // trailing word", "");
+	await page.keyboard.press(`${apple ? "Alt" : "Control"}+Backspace`);
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+	await expect(visibleEditor(page)).not.toContainText("trailing word");
+	await expect(visibleEditor(page)).toContainText("foo += 1; // trailing");
+
+	await visibleEditor(page).getByText("foo = 1;", { exact: true }).click();
+	await page.keyboard.press("Home");
+	await pressEditorShortcut(page, "d");
+	await pressEditorShortcut(page, "d");
+	await page.keyboard.type("bar");
+	await expect(visibleEditor(page)).toContainText("bar = 1;");
+	await expect(visibleEditor(page)).toContainText("bar += 1; // trailing");
+	await expect(visibleEditor(page)).not.toContainText("foo");
+
+	await pressEditorShortcut(page, "/");
+	await expect(visibleEditor(page)).toContainText("// bar = 1;");
+	await expect(visibleEditor(page)).toContainText("// bar += 1; // trailing");
+
+	await pressEditorShortcut(page, "s");
+	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
+	expect(readFileSync(path, "utf8")).toBe("// bar = 1;\n// bar += 1; // trailing \n");
+});

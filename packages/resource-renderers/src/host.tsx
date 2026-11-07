@@ -21,11 +21,17 @@ export interface ResourceMarkdownProps {
 
 export type ResourceMarkdown = ComponentType<ResourceMarkdownProps>;
 
+export interface ResourceCodeComments {
+	line?: string;
+	block?: readonly [string, string];
+}
+
 export interface ResourceCodeLanguage {
 	id: string;
 	extensions: readonly string[];
 	aliases: readonly string[];
 	filenames?: readonly string[];
+	comments?: ResourceCodeComments;
 }
 
 export interface ResourceCodeHost {

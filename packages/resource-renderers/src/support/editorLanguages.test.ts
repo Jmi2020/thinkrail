@@ -161,6 +161,16 @@ describe("editorLanguages", () => {
 		expect(languageOfExtension(languages, ".pro")).toEqual(["prolog"]);
 	});
 
+	test("a catalog language keeps its comment syntax, which Mod+/ needs", () => {
+		const table = { ts: "typescript", tsx2: "typescript" };
+		const comments = { line: "//", block: ["/*", "*/"] } as const;
+		const [typescript] = editorLanguages(
+			[{ id: "typescript", extensions: [".ts"], aliases: ["ts"], comments }],
+			table,
+		);
+		expect(typescript?.comments).toEqual(comments);
+	});
+
 	test("an id with an extension in the table and in the catalog keeps both once", () => {
 		const table = { ts: "typescript", tsx2: "typescript" };
 		const [typescript] = editorLanguages(CATALOG.slice(0, 1), table);
