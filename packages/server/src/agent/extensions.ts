@@ -53,6 +53,7 @@ import {
 
 export { disabledPackages, setDisabledPackagesResolver };
 
+import { planModeGate, planModeOf } from "./planMode";
 import { projectToolsExtension } from "./projectTools";
 import { requestReviewExtension } from "./requestReviewTool";
 import { reviewToolExtension } from "./reviewTool";
@@ -442,6 +443,10 @@ function installedDeclarations(packageManager: DefaultPackageManager): Set<strin
 	);
 }
 
+const parentPlanModeGate = planModeGate({
+	isOn: (ctx) => planModeOf(ctx.sessionManager.getBranch()),
+});
+
 // Injected by the host, default on: a workspace without specs (a chat without a project) gets neither the
 // spec tools nor the spec rule, in its sessions or their children.
 let specsEnabledResolver: (workspaceId: string) => boolean = () => true;
@@ -600,6 +605,7 @@ function builtinSlotClaims(): {
 
 export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
 	headlessSearchPolicy,
+	parentPlanModeGate,
 	reviewToolExtension,
 	requestReviewExtension,
 	setTitleExtension,

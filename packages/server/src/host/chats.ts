@@ -29,9 +29,8 @@ import {
 	isUnderChatsRoot,
 	markChatDeletionPending,
 } from "../workspaces";
-import { startChatSession } from "./chatSession";
+import { type ChatStartRequest, startChatSession } from "./chatSession";
 import { provisionInitialTerminal } from "./initialTerminal";
-import type { NewChatModelRequest } from "./newChatModel";
 import { runObservation } from "./runAnalytics";
 import { taskObservation } from "./taskAnalytics";
 
@@ -77,14 +76,14 @@ export function assertChatOpen(workspaceId: string): void {
 }
 
 /** The chat's folder, record and the one session that owns it, in one operation. */
-export function createChat(requested: NewChatModelRequest = {}): Promise<ChatCreateResult> {
+export function createChat(requested: ChatStartRequest = {}): Promise<ChatCreateResult> {
 	return claimStart(provisionInitialTerminal(createChatRecord()), requested, false);
 }
 
 /** A chat whose session never came up (crash between folder and session) gets it here; a start in flight is joined. */
 export function recoverChatSession(
 	workspaceId: string,
-	requested: NewChatModelRequest = {},
+	requested: ChatStartRequest = {},
 ): Promise<ChatCreateResult> {
 	const claim = claims.get(workspaceId);
 	if (claim?.kind === "start") return claim.done;
@@ -94,7 +93,7 @@ export function recoverChatSession(
 
 function claimStart(
 	workspace: Workspace,
-	requested: NewChatModelRequest,
+	requested: ChatStartRequest,
 	recovering: boolean,
 ): Promise<ChatCreateResult> {
 	const claim: ChatClaim = {

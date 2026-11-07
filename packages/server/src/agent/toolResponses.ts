@@ -31,6 +31,17 @@ function toolCallsOf(message: MessageView): ToolCallView[] {
 	return (message.content as ToolCallView[]).filter((b) => b?.type === "toolCall");
 }
 
+export function calledToolName(
+	messages: readonly AgentMessage[],
+	toolCallId: string,
+): string | undefined {
+	for (const message of messages as readonly MessageView[]) {
+		const call = toolCallsOf(message).find((block) => block.id === toolCallId);
+		if (call) return call.name;
+	}
+	return undefined;
+}
+
 export type Respondability =
 	| { ok: true; toolName: string; args: unknown }
 	| { ok: false; reason: "unknown_call" | "already_responded" | "not_awaiting" | "superseded" };

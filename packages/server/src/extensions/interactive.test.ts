@@ -15,13 +15,14 @@ describe("interactiveTools", () => {
 		const tools = interactiveTools(() => false);
 		expect(tools.has("ask_user_question")).toBe(true);
 		expect(typeof tools.get("ask_user_question")?.describeResponse).toBe("function");
-		expect([...tools.keys()]).toEqual(["ask_user_question"]);
+		expect(typeof tools.get("exit_plan_mode")?.describeResponse).toBe("function");
+		expect([...tools.keys()]).toEqual(["ask_user_question", "exit_plan_mode"]);
 	});
 
 	it("drops a disabled extension's tools", () => {
 		const tools = interactiveTools((name) => name === "ask-user-question");
 		expect(tools.has("ask_user_question")).toBe(false);
-		expect(tools.size).toBe(0);
+		expect([...tools.keys()]).toEqual(["exit_plan_mode"]);
 	});
 
 	it("keeps the first extension's declaration when two declare the same tool", () => {

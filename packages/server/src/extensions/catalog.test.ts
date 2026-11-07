@@ -83,6 +83,16 @@ describe("listExtensionCatalog", () => {
 				...shippedApiVersion("session-insights"),
 				kind: "builtin",
 			},
+			{
+				name: "plan-mode",
+				title: "Plan mode",
+				description: expect.any(String),
+				enabled: true,
+				tools: ["exit_plan_mode"],
+				hasParentExtensions: true,
+				hasChildExtensions: false,
+				kind: "builtin",
+			},
 		]);
 		const [visualize, ask] = await listExtensionCatalog(new Set(["visualize", "retired"]));
 		expect(visualize?.enabled).toBe(false);

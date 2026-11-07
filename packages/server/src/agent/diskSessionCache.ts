@@ -7,6 +7,8 @@ export interface DiskSessionSnapshot {
 	readonly title: string;
 	readonly firstPrompt?: string;
 	readonly lastActivityAt: number;
+	/** Present (true) only while the branch's latest plan-mode entry turns plan mode on. */
+	readonly planMode?: true;
 }
 
 interface CachedSnapshot {

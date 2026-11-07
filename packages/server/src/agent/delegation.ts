@@ -27,6 +27,7 @@ import { trashFile } from "../trash";
 import {
 	buildSessionSettings,
 	canUseSessionResources,
+	isSessionPlanMode,
 	liveParentContext,
 	recordSessionUsage,
 	scheduleSessionStatePublish,
@@ -38,6 +39,7 @@ import {
 	childInstalledExtensionFactories,
 } from "./extensions";
 import { getPiRuntime } from "./piRuntime";
+import { planModeGate } from "./planMode";
 import { isHostResourceId, isPiSessionId } from "./resourceIdentity";
 import {
 	createRunUsageRecorder,
@@ -107,7 +109,15 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			delegationRoot: delegationRootDir(),
 			scope: workspaceId,
 			modelRuntime: getPiRuntime,
-			childBaseExtensionFactories: childBaseExtensionFactories(),
+			childBaseExtensionFactories: [
+				...childBaseExtensionFactories(),
+				planModeGate({
+					isOn: (ctx) => {
+						const child = services.get(workspaceId)?.findChild(ctx.sessionManager.getSessionId());
+						return child !== undefined && isSessionPlanMode(child.record.parentSessionId);
+					},
+				}),
+			],
 			childExtensionFactories: childExtensionFactories(workspaceId),
 			childInstalledExtensionFactories: childInstalledExtensionFactories(),
 			buildChildSettings: buildSessionSettings,

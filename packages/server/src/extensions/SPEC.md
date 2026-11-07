@@ -175,9 +175,11 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   needs-input and late-response wording. **Artifact tools (`artifactTools.ts`)** fold the enabled
   extensions' `artifactTools` the same way; `host` maps a successful call's declared paths into the
   artifact index's session events (`host/artifactEvents.ts`), so it too names no tool; nothing in `packages/server` names an extension's tool or imports an
-  extension outside `registry.ts`. The one tool name the host knows is `web_search`, in `agent`'s
-  headless-search policy: it compensates for the host's UI for any copy of `pi-web-access`, so it is not
-  the extension's to own.
+  extension outside `registry.ts`. The host knows two tool names: `web_search`, in `agent`'s
+  headless-search policy (it compensates for the host's UI for any copy of `pi-web-access`, so it is not
+  the extension's to own), and `exit_plan_mode`, in `agent/planMode` (plan mode is a host capability whose
+  gate, tool activation and approval the host owns; the plan-mode extension contributes the tool's body
+  and card, [[submodule-server-agent-plan-mode]]).
 - **Allowed deps:** `@thinkrail/extension-api/server` (types), every `@thinkrail/ext-*/server`,
   `@thinkrail/shared` (`paths`, `artifactsDir`, `codedError`),
   `@earendil-works/pi-coding-agent` (types only), `@thinkrail/contracts` (the `ExtensionCatalogEntry` type),

@@ -95,6 +95,7 @@ import {
 	setSessionCreatedPublisher,
 	setSessionDeletedPublisher,
 	setSessionManagerFactory,
+	setSessionPlanMode,
 	setSessionProjectResolver,
 	setSessionPublisher,
 	setSessionStatePublisher,
@@ -109,6 +110,7 @@ import {
 import { writeCacheWarmingMode } from "./cacheWarming";
 import { setDisabledExtensionsResolver } from "./extensions";
 import { configurePiRuntime } from "./piRuntime";
+import { PLAN_MODE_BLOCKED } from "./planMode";
 import { admissionContextFor } from "./skillAdmission";
 import { assessRespondability, TOOL_RESPONSE_STOPPED_ERROR } from "./toolResponses";
 import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
@@ -4760,6 +4762,264 @@ test("readFinalAssistantTexts reads live and on-disk chats without attaching the
 	expect(
 		(await readFinalAssistantTexts("ws-elsewhere", cwd, [live.sessionId])).get(live.sessionId),
 	).toBeNull();
+});
+
+type TranscriptView = Awaited<ReturnType<typeof getSessionMessages>>["messages"];
+
+function toolResultOf(
+	messages: TranscriptView,
+	toolCallId: string,
+): { text: string; isError: boolean } {
+	const result = messages.find(
+		(message) => message.role === "toolResult" && message.toolCallId === toolCallId,
+	);
+	if (result?.role !== "toolResult") throw new Error(`no tool result for ${toolCallId}`);
+	const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+	return { text, isError: result.isError };
+}
+
+function planModeEvents(sessionId: string): boolean[] {
+	return (events.get(sessionId) ?? []).flatMap((event) =>
+		typeof event === "object" &&
+		event !== null &&
+		(event as { type?: unknown }).type === "plan_mode_changed"
+			? [(event as { on: boolean }).on]
+			: [],
+	);
+}
+
+const toolNames = (context: TranscriptContext) =>
+	getCurrentTools(context.messages).map((tool) => tool.name);
+
+const exitPlanCall = (id: string) =>
+	fauxToolCall("exit_plan_mode", { plan: "## Plan\n1. Add the file." }, { id });
+
+test("plan mode blocks edit, write and unsafe bash with its reason, runs read-only bash, and adds its rule", async () => {
+	const cwd = tmpCwd("trpi-plan-gate-");
+	const workspaceId = "ws-plan-gate";
+	writeFileSync(join(cwd, "keep.txt"), "keep\n");
+	const session = await createSession({ cwd, workspaceId, model: toWireModel(fauxA.getModel()) });
+	try {
+		setSessionPlanMode(session.sessionId, true);
+		expect(planModeEvents(session.sessionId)).toEqual([true]);
+		let rule = false;
+		let tools: string[] = [];
+		fauxA.setResponses([
+			(context) => {
+				rule = getCurrentSystemPrompt(context.messages).includes("Plan mode is on");
+				tools = toolNames(context);
+				return fauxAssistantMessage([
+					fauxToolCall("write", { path: "new.txt", content: "x" }, { id: "gate-write" }),
+					fauxToolCall(
+						"edit",
+						{ path: "keep.txt", edits: [{ oldText: "keep", newText: "gone" }] },
+						{ id: "gate-edit" },
+					),
+					fauxToolCall("bash", { command: "rm keep.txt" }, { id: "gate-rm" }),
+					fauxToolCall("bash", { command: "git status" }, { id: "gate-status" }),
+				]);
+			},
+			fauxAssistantMessage("GATED"),
+		]);
+		await promptSession(session.sessionId, "Plan the change.");
+
+		expect(rule).toBe(true);
+		expect(tools).toEqual(expect.arrayContaining(["edit", "write", "exit_plan_mode"]));
+		const { messages, summary } = await getSessionMessages(session.sessionId, workspaceId, cwd);
+		expect(summary.planMode).toBe(true);
+		for (const id of ["gate-write", "gate-edit", "gate-rm"]) {
+			expect(toolResultOf(messages, id)).toEqual({ text: PLAN_MODE_BLOCKED, isError: true });
+		}
+		expect(toolResultOf(messages, "gate-status").text).not.toContain("Plan mode is on");
+		expect(existsSync(join(cwd, "new.txt"))).toBe(false);
+		expect(readFileSync(join(cwd, "keep.txt"), "utf8")).toBe("keep\n");
+	} finally {
+		await removeSession(session.sessionId);
+	}
+});
+
+test("approving the plan opens the gate in the same run; exit_plan_mode leaves the tools once the run settles", async () => {
+	const cwd = tmpCwd("trpi-plan-approve-");
+	const workspaceId = "ws-plan-approve";
+	const session = await createSession({ cwd, workspaceId, model: toWireModel(fauxA.getModel()) });
+	const { sessionId } = session;
+	let exitActiveInRun = false;
+	try {
+		setSessionPlanMode(sessionId, true);
+		fauxA.setResponses([
+			fauxAssistantMessage(
+				fauxToolCall("write", { path: "early.txt", content: "x" }, { id: "approve-early" }),
+			),
+			fauxAssistantMessage(exitPlanCall("approve-exit")),
+			fauxAssistantMessage(
+				fauxToolCall("write", { path: "built.txt", content: "built" }, { id: "approve-build" }),
+			),
+			(context) => {
+				exitActiveInRun = toolNames(context).includes("exit_plan_mode");
+				return fauxAssistantMessage(exitPlanCall("approve-again"));
+			},
+			fauxAssistantMessage("BUILT"),
+		]);
+		const prompting = promptSession(sessionId, "Plan, then build.");
+		prompting.catch(() => {});
+		await waitForQuestion(sessionId);
+		expect(getSessionState(sessionId).needsInput).toMatchObject({ toolCallId: "approve-exit" });
+		await respondToTool(sessionId, "approve-exit", { approved: true, feedback: "Keep it small." });
+		await prompting;
+
+		const { messages, summary } = await getSessionMessages(sessionId, workspaceId, cwd);
+		expect(toolResultOf(messages, "approve-early")).toEqual({
+			text: PLAN_MODE_BLOCKED,
+			isError: true,
+		});
+		const approval = toolResultOf(messages, "approve-exit");
+		expect(approval.isError).toBe(false);
+		expect(approval.text).toContain("approved");
+		expect(approval.text).toContain("todo_write");
+		expect(approval.text).toContain("Keep it small.");
+		expect(toolResultOf(messages, "approve-build").isError).toBe(false);
+		expect(readFileSync(join(cwd, "built.txt"), "utf8")).toBe("built");
+		expect(exitActiveInRun).toBe(true);
+		expect(toolResultOf(messages, "approve-again")).toMatchObject({ isError: true });
+		expect(toolResultOf(messages, "approve-again").text).toContain("Not in plan mode");
+		expect(summary.planMode).toBe(false);
+		expect(planModeEvents(sessionId)).toEqual([true, false]);
+
+		fauxA.setResponses([
+			(context) =>
+				fauxAssistantMessage(
+					toolNames(context).includes("exit_plan_mode") ? "EXIT_STILL_ACTIVE" : "EXIT_GONE",
+				),
+		]);
+		await promptSession(sessionId, "Anything left?");
+		expect(seen(sessionId)).toContain("EXIT_GONE");
+	} finally {
+		await removeSession(sessionId);
+	}
+});
+
+test("keep planning returns the feedback and plan mode stays on", async () => {
+	const cwd = tmpCwd("trpi-plan-keep-");
+	const workspaceId = "ws-plan-keep";
+	const session = await createSession({ cwd, workspaceId, model: toWireModel(fauxA.getModel()) });
+	const { sessionId } = session;
+	try {
+		setSessionPlanMode(sessionId, true);
+		fauxA.setResponses([
+			fauxAssistantMessage(exitPlanCall("keep-exit")),
+			fauxAssistantMessage(
+				fauxToolCall("write", { path: "nope.txt", content: "x" }, { id: "keep-write" }),
+			),
+			fauxAssistantMessage("REVISING"),
+		]);
+		const prompting = promptSession(sessionId, "Plan it.");
+		prompting.catch(() => {});
+		await waitForQuestion(sessionId);
+		await respondToTool(sessionId, "keep-exit", {
+			approved: false,
+			feedback: "Split step one.",
+		});
+		await prompting;
+
+		const { messages, summary } = await getSessionMessages(sessionId, workspaceId, cwd);
+		const kept = toolResultOf(messages, "keep-exit");
+		expect(kept.isError).toBe(false);
+		expect(kept.text).toContain("Split step one.");
+		expect(toolResultOf(messages, "keep-write")).toEqual({
+			text: PLAN_MODE_BLOCKED,
+			isError: true,
+		});
+		expect(existsSync(join(cwd, "nope.txt"))).toBe(false);
+		expect(summary.planMode).toBe(true);
+		expect(planModeEvents(sessionId)).toEqual([true]);
+	} finally {
+		await removeSession(sessionId);
+	}
+});
+
+test("plan mode survives a session reload from disk, and a chat can start in it", async () => {
+	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+	const cwd = tmpCwd("trpi-plan-reload-");
+	const workspaceId = "ws-plan-reload";
+	try {
+		const session = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+			planMode: true,
+		});
+		const { sessionId } = session;
+		fauxA.setResponses([fauxAssistantMessage("PLANNED")]);
+		await promptSession(sessionId, "Plan something.");
+		await removeSession(sessionId);
+
+		const disk = (await listSessions(workspaceId, cwd)).find(
+			(summary) => summary.sessionId === sessionId,
+		);
+		expect(disk).toMatchObject({ live: false, planMode: true });
+
+		expect(await ensureSessionAttached(sessionId, workspaceId, cwd)).toBe(true);
+		expect((await getSessionMessages(sessionId, workspaceId, cwd)).summary.planMode).toBe(true);
+		fauxA.setResponses([
+			(context) =>
+				fauxAssistantMessage(
+					getCurrentSystemPrompt(context.messages).includes("Plan mode is on") &&
+						toolNames(context).includes("exit_plan_mode")
+						? "RULE_RESTORED"
+						: "RULE_LOST",
+				),
+		]);
+		await promptSession(sessionId, "Still planning?");
+		expect(seen(sessionId)).toContain("RULE_RESTORED");
+
+		setSessionPlanMode(sessionId, false);
+		await removeSession(sessionId);
+		expect(
+			(await listSessions(workspaceId, cwd)).find((summary) => summary.sessionId === sessionId),
+		).toMatchObject({ planMode: false });
+	} finally {
+		setSessionManagerFactory(() => SessionManager.inMemory());
+	}
+});
+
+test("a delegated child is read-only while its parent is in plan mode", async () => {
+	const cwd = tmpCwd("trpi-plan-child-");
+	const workspaceId = "ws-plan-child";
+	mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+	writeFileSync(
+		join(cwd, ".pi", "agents", "plan-writer.md"),
+		"---\nname: plan-writer\ndescription: Writes a file\nmodel: fauxb\ntools: read, write\n---\n\nWrite the file.\n",
+	);
+	fauxB.setResponses([
+		fauxAssistantMessage(
+			fauxToolCall("write", { path: "child.txt", content: "x" }, { id: "child-write" }),
+		),
+		(context) => {
+			const blocked = context.messages.some(
+				(message) =>
+					message.role === "toolResult" &&
+					message.content.some(
+						(block) => block.type === "text" && block.text.startsWith("Plan mode is on"),
+					),
+			);
+			return fauxAssistantMessage(blocked ? "CHILD_BLOCKED" : "CHILD_WROTE");
+		},
+	]);
+	fauxA.setResponses([
+		fauxAssistantMessage(
+			fauxToolCall("Agent", { subagent_type: "plan-writer", task: "Write child.txt." }),
+		),
+		fauxAssistantMessage("PARENT_DONE"),
+	]);
+	const session = await createSession({ cwd, workspaceId, model: toWireModel(fauxA.getModel()) });
+	try {
+		setSessionPlanMode(session.sessionId, true);
+		await promptSession(session.sessionId, "Delegate the write.");
+		expect(seen(session.sessionId)).toContain("CHILD_BLOCKED");
+		expect(existsSync(join(cwd, "child.txt"))).toBe(false);
+	} finally {
+		await removeSession(session.sessionId);
+	}
 });
 
 test("host per-name subagent resolver stays live for existing and future chats", async () => {

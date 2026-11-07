@@ -148,6 +148,7 @@ import {
 	settledAvailableModels,
 	settlePiCredentialWrites,
 } from "./piRuntime";
+import { approvesPlan, EXIT_PLAN_MODE_TOOL_NAME, PLAN_MODE_ENTRY, planModeOf } from "./planMode";
 import { catalogProviderAuth } from "./providerAuth";
 import { REQUEST_REVIEW_TOOL_NAME } from "./requestReviewTool";
 import { resourceInterruptionExtension } from "./resourceInterruptions";
@@ -159,6 +160,7 @@ import type { SkillAdmissionContext } from "./skillAdmission";
 import {
 	assessRespondability,
 	buildToolResponseMessage,
+	calledToolName,
 	createToolResponseWaiters,
 	describeToolResponse,
 	hasPendingToolResult,
@@ -222,6 +224,7 @@ interface Entry {
 	subagentToolsRefreshPending: boolean;
 	reviewToolRefreshPending: boolean;
 	extensionToolsRefreshPending: boolean;
+	planModeToolRefreshPending: boolean;
 	withheldExtensionTools: Set<string>;
 	nudgePromptPending: boolean;
 	lastPublishedState: string | null;
@@ -565,6 +568,7 @@ function diskSnapshot(manager: SessionManager): DiskSessionSnapshot {
 		title: displayedSessionTitle(manager.getSessionName()),
 		...firstPromptOf(manager.getEntries()),
 		lastActivityAt: last ? Date.parse(last.timestamp) || 0 : 0,
+		...(planModeOf(branch) ? { planMode: true as const } : {}),
 	};
 }
 
@@ -993,6 +997,41 @@ export async function refreshSkillAdmission(): Promise<void> {
 	);
 }
 
+function entryPlanMode(entry: Entry): boolean {
+	return planModeOf(entry.session.sessionManager.getBranch());
+}
+
+export function isSessionPlanMode(sessionId: string): boolean {
+	const entry = sessions.get(sessionId);
+	return entry !== undefined && entryPlanMode(entry);
+}
+
+function applyPlanModeTool(entry: Entry): void {
+	entry.planModeToolRefreshPending = false;
+	const { session } = entry;
+	const active = session.getActiveToolNames();
+	const tool = session.getAllTools().find(({ name }) => name === EXIT_PLAN_MODE_TOOL_NAME);
+	const offered =
+		tool !== undefined &&
+		!disabledExtensions().has(registryExtensionName(tool.sourceInfo.path) ?? "") &&
+		entryPlanMode(entry);
+	if (offered === active.includes(EXIT_PLAN_MODE_TOOL_NAME)) return;
+	session.setActiveToolsByName(
+		offered
+			? [...active, EXIT_PLAN_MODE_TOOL_NAME]
+			: active.filter((name) => name !== EXIT_PLAN_MODE_TOOL_NAME),
+	);
+}
+
+export function setSessionPlanMode(sessionId: string, on: boolean): void {
+	const entry = mustGetEntry(sessionId);
+	if (entryPlanMode(entry) === on) return;
+	entry.session.sessionManager.appendCustomEntry(PLAN_MODE_ENTRY, { on });
+	if (entry.session.isStreaming) entry.planModeToolRefreshPending = true;
+	else applyPlanModeTool(entry);
+	publish({ sessionId, event: { type: "plan_mode_changed", on } });
+}
+
 function hasDeletionTombstone(sessionId: string): boolean {
 	return deletedSessions.has(sessionId);
 }
@@ -1139,6 +1178,7 @@ function runGatedReload(entry: Entry): Promise<void> {
 				applyExtensionTools(entry, {
 					allowReload: entry.reloadPolicyGeneration !== extensionPolicy.generation,
 				});
+				applyPlanModeTool(entry);
 				entry.commands.flushCompletions();
 				entry.subagents.flushCompletions();
 				publishEntryState(entry);
@@ -1223,6 +1263,7 @@ export interface CreateSessionInput {
 	workspaceId: string;
 	model?: WireModel;
 	thinkingLevel?: ThinkingLevel;
+	planMode?: boolean;
 	/** True: an unresolvable `model` falls back to the default instead of throwing. */
 	modelOptional?: boolean;
 }
@@ -1324,6 +1365,7 @@ async function prepareSessionEntry(
 		subagentToolsRefreshPending: false,
 		reviewToolRefreshPending: false,
 		extensionToolsRefreshPending: false,
+		planModeToolRefreshPending: false,
 		withheldExtensionTools: new Set(),
 		nudgePromptPending: false,
 		lastPublishedState: null,
@@ -1399,6 +1441,7 @@ async function prepareSessionEntry(
 			if (entry.subagentToolsRefreshPending) applySubagentTools(entry);
 			if (entry.reviewToolRefreshPending) applyReviewTool(entry);
 			if (entry.extensionToolsRefreshPending) applyExtensionTools(entry);
+			if (entry.planModeToolRefreshPending) applyPlanModeTool(entry);
 			reconsiderPendingReload(entry);
 			scheduleMcpStatusRefresh(sessionId);
 			void reconcileMcpSessions([sessionId]);
@@ -1509,6 +1552,7 @@ async function registerSession(
 	applySpecTools(prepared.entry);
 	activateRegistryTools(prepared.entry);
 	applyExtensionTools(prepared.entry);
+	applyPlanModeTool(prepared.entry);
 	restartMcpStatus(session.sessionId);
 	commands.flushCompletions();
 	subagents.flushCompletions();
@@ -1539,10 +1583,12 @@ export async function createSession(input: CreateSessionInput): Promise<CreateSe
 			if (!input.modelOptional) throw err;
 		}
 	}
+	const sessionManager = sessionManagerFactory(input.cwd);
+	if (input.planMode) sessionManager.appendCustomEntry(PLAN_MODE_ENTRY, { on: true });
 	return createParentSession(
 		{
 			cwd: input.cwd,
-			sessionManager: sessionManagerFactory(input.cwd),
+			sessionManager,
 			settingsManager,
 			...(model ? { model } : {}),
 			...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
@@ -1733,6 +1779,7 @@ function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 				? sessionWireModel(session.model, entry.generation)
 				: null,
 		thinkingLevel: session.thinkingLevel,
+		planMode: entryPlanMode(entry),
 		isStreaming: session.isStreaming,
 		messageCount: session.messages.length,
 		updatedAt: Date.now(),
@@ -1873,6 +1920,7 @@ async function listSessionsInternal(workspaceId: string, cwd: string): Promise<S
 				...(snapshot.firstPrompt ? { firstPrompt: snapshot.firstPrompt } : {}),
 				model: null,
 				thinkingLevel: "medium",
+				planMode: snapshot.planMode === true,
 				isStreaming: false,
 				messageCount: info.messageCount,
 				updatedAt: info.modified.getTime(),
@@ -2388,6 +2436,9 @@ export async function respondToTool(
 	const entry = mustGetEntry(sessionId);
 	const live = entry.toolResponseWaiters.respond(toolCallId, response);
 	if (live.handled) {
+		if (approvesPlan(calledToolName(entry.session.messages, toolCallId) ?? "", response)) {
+			setSessionPlanMode(sessionId, false);
+		}
 		publishEntryState(entry);
 		await live.persisted;
 		return;
@@ -2399,6 +2450,7 @@ export async function respondToTool(
 		throw new Error(`${RESPONDABILITY_ERRORS.not_awaiting}: ${toolCallId}`);
 	}
 	const content = describeToolResponse(verdict.toolName, verdict.args, response, interactive);
+	if (approvesPlan(verdict.toolName, response)) setSessionPlanMode(sessionId, false);
 	const release = admitPreflight(entry);
 	try {
 		await entry.session.sendCustomMessage(buildToolResponseMessage(content, toolCallId, response), {

@@ -85,6 +85,7 @@ import {
 	sendReviewFixToSession,
 	setModelContextWindow,
 	setSessionModel,
+	setSessionPlanMode,
 	setSessionThinkingLevel,
 	steerSession,
 	stopAllSubagents,
@@ -1574,6 +1575,10 @@ const handlers: WsHandlers = {
 	"session.disableServerFallback": (p) => disableSessionServerFallback(p.sessionId),
 	"session.setThinkingLevel": (p) => {
 		setSessionThinkingLevel(p.sessionId, p.level);
+		return { ok: true } as const;
+	},
+	"session.setPlanMode": (p) => {
+		setSessionPlanMode(p.sessionId, p.on);
 		return { ok: true } as const;
 	},
 	"session.compact": async (p) => {

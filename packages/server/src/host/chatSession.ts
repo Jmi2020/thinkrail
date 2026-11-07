@@ -8,9 +8,12 @@ export interface ChatStartOptions {
 	readonly assertClaimed?: () => void;
 }
 
+/** The client's new-chat choice; `planMode` starts the chat read-only until a plan is approved. */
+export type ChatStartRequest = NewChatModelRequest & { readonly planMode?: boolean };
+
 export async function startChatSession(
 	workspace: Workspace,
-	requested: NewChatModelRequest,
+	requested: ChatStartRequest,
 	{ pick = false, assertClaimed = () => {} }: ChatStartOptions = {},
 ): Promise<CreateSessionResult> {
 	const defaults = await resolveNewChatModel(requested);
@@ -23,6 +26,7 @@ export async function startChatSession(
 			workspaceId: workspace.id,
 			...(defaults.model ? { model: defaults.model } : {}),
 			thinkingLevel: defaults.thinkingLevel,
+			...(requested.planMode ? { planMode: true } : {}),
 		});
 	} catch (error) {
 		assertClaimed();

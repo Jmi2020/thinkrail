@@ -5,7 +5,7 @@ status: active
 title: agent — in-process pi sessions
 parent: module-server
 depends-on: [module-contracts, module-pi-delegation, module-pi-subagents, module-pi-background-commands]
-references: [module-spec-graph, central-integration, submodule-server-extensions, submodule-server-agent-packages]
+references: [module-spec-graph, central-integration, submodule-server-extensions, submodule-server-agent-packages, submodule-server-agent-plan-mode, module-ext-plan-mode]
 tags: [pi]
 ---
 
@@ -507,7 +507,7 @@ re-opened transcripts provider-valid.
     through the same idle-delivery fallback as `followUpSession` — the first becomes a `prompt`, the rest
     steer into the run it starts; delivery timing may degrade across that race window, content is never lost
     (pinned by the idle-fallback unit test) —
-    `setModel` / `setThinkingLevel` / **manual `compact` guarded per session** (a second overlapping request
+    `setModel` / `setThinkingLevel` / **`setSessionPlanMode`** (see [Plan mode](#plan-mode)) / **manual `compact` guarded per session** (a second overlapping request
     is rejected before Pi can overwrite its one compaction controller; an active Pi compaction also blocks
     entry) / `getSessionStats` (+ contextUsage) / `getContextBreakdown` (*Context breakdown*) / `getSessionCommands` /
     `listAvailableModels` / `listSettledModels` (the same snapshot without starting a refresh) / **`clampThinkingForModel`** (pi's `clampThinkingLevel` for a `{model, level}`
@@ -1488,7 +1488,8 @@ re-opened transcripts provider-valid.
     `web_search`'s `workflow` to `"none"`, since pi-web-access would otherwise open a browser curator on
     the host machine and block on it). It is host-owned and unconditional, never part of the `web-access`
     extension, because it compensates for the host's UI and must also cover a user's own install of
-    `pi-web-access`, which runs exactly when that extension is switched off;
+    `pi-web-access`, which runs exactly when that extension is switched off; the **plan-mode gate**
+    (see [Plan mode](#plan-mode));
     `oversizedImageGuard` (the context-level image-size guard, see the `imageGuard` bullet),
     `artifactsGuard` (see its bullet), `skillCarryover` (see its bullet), **and the
     caller's `extraFactories`** — per-session host bindings (the workspace-bound subagents extension),
@@ -1503,7 +1504,7 @@ re-opened transcripts provider-valid.
     [MCP servers](#mcp-servers).
     Both session paths pass it as `resourceLoader`. `buildResourceLoader` stays internal; the seam +
     its types are on the barrel.
-- **Public surface (barrel):** the manager operations (incl. `respondToTool` +
+- **Public surface (barrel):** the manager operations (incl. `respondToTool`, `setSessionPlanMode` +
   `settleSessionsForShutdown`) + `CreateSessionInput`/`CreateSessionResult` + `SessionEventPayload`;
   the runtime-generation facade (`usePiRuntime`, candidate prepare/activate, current generation id, and the
   closed `load-failed` outcome—no manager internals) plus `configurePiRuntime`/factory test seams and the
@@ -2144,6 +2145,38 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
   (the only OAuth server, the only one needing sign-in, or the answer to its own picker), so there is no
   name to lock before its flow writes state; pi's status text and hint always name the server
   (`run /mcp login <name>`).
+
+## Plan mode
+
+A per-chat read-only mode ([[submodule-server-agent-plan-mode]] owns the gate's policy; the
+`exit_plan_mode` tool and its card are [[module-ext-plan-mode]]'s).
+
+- **State.** pi's transcript is the only store: the flag is the latest `thinkrail-plan-mode` custom entry
+  on the session's branch (`planModeOf`), read where it is needed — the gate, `summaryOf`, disk summaries
+  (through the cached `DiskSessionSnapshot.planMode`, read from the full branch, since the snapshot's state
+  entries drop custom entries) — so it survives restarts and every chat starts off, with no host copy to drift.
+  `setSessionPlanMode(sessionId, on)` appends `{ on }` through the session manager, publishes
+  `plan_mode_changed { on }` and refreshes `exit_plan_mode`'s activation; a no-op when the flag already
+  holds. `createSession({ planMode: true })` appends the entry before pi opens the session.
+  `isSessionPlanMode(sessionId)` answers for a live chat (a delegated child's gate asks it).
+- **Enforcement.** `buildResourceLoader` composes the parent gate with the host's static policies
+  (`HOST_INLINE_FACTORIES`), right after the headless-search policy and so before every per-session factory
+  (a blocked MCP call never reaches the MCP confirmation) and every installed extension; it reads its own
+  session's branch on each call. Every delegated child
+  composes a second gate in `childBaseExtensionFactories` (`delegation`) whose `isOn` reads its parent's
+  flag through the delegation service's `findChild(childId).record.parentSessionId` — base, not curated,
+  so children without extensions are read-only too.
+- **`exit_plan_mode` activation** follows the `request_review` shape: present in the active set exactly
+  while plan mode is on, applied at registration, after each resource reload, and idle-sync /
+  streaming-deferred to `agent_settled` on every change (`planModeToolRefreshPending`). It runs after the
+  registry reconciliation and never re-adds a tool whose extension is switched off. Edit and write are
+  never removed: an approval arrives mid-run, and a mid-run tool-set change would wait for the run to
+  settle, so the gate is the only enforcement.
+- **Approval.** `respondToTool` turns plan mode off when it accepts an approving response to an
+  `exit_plan_mode` call (`approvesPlan`): on the live path synchronously after the mailbox accepts it and
+  before the tool's `execute` resumes, on the late path before the response's turn starts. The agent
+  therefore acts on "approved" with the gate already open, in the same run, and the plan's todos land in
+  the Plan pane through the ordinary `todo_write` path. Keep planning leaves the flag on.
 
 ## Get right
 
