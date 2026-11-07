@@ -147,6 +147,7 @@ export {
 	prepareContent,
 } from "./match";
 export type * from "./nativeClient";
+export { MAX_DROPPED_PATHS } from "./nativeClient";
 export type * from "./piProtocol";
 export {
 	assistantToolCallsAreExecutable,

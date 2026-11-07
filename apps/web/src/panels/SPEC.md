@@ -3780,15 +3780,23 @@ menu has closed, because a closing menu returns focus to its row; disabled
   [[module-resource-renderers]]). Nautilus on a current WebKitGTK offers no `Files` type, so none of the above
   applies to its drops.
 - **Native file drops (Linux desktop).** A shell that resolves OS drops natively pushes each one through
-  `NativeDropBridge.subscribeFileDrops` as `NativeFileDrop { paths, x, y }` ([[module-desktop]]); `Shell` mounts
-  `useNativeFileDrops`, which subscribes once. `osDrop.ts` re-validates the push: 1–256 paths that are absolute
-  on the host platform and a finite point; anything else is ignored. It then takes `elementFromPoint(x, y)` and
-  dispatches a bubbling, cancelable `PathsDropEvent` ([[module-resource-renderers]]) there, so the view under
-  the drop point decides:
+  `NativeDropBridge.subscribeFileDrops` as `NativeFileDrop { paths, skipped, tooMany, x, y }` ([[module-desktop]]);
+  `Shell` mounts `useNativeFileDrops`, which subscribes once. `osDrop.ts` re-validates the push: up to
+  `MAX_DROPPED_PATHS` paths, all absolute on the host platform (one bad entry rejects the push), a non-negative
+  integer `skipped`, a boolean `tooMany`, a finite point, and at least one path, skip or `tooMany`; anything else is
+  ignored. It then takes `elementFromPoint(x, y)` and dispatches a bubbling, cancelable `PathsDropEvent`
+  ([[module-resource-renderers]]) there, so the view under the drop point decides:
   - the terminal root pastes the paths through the same `pastePaths` (`terminalPathsText`, live pty only);
   - the editable Monaco view inserts `editing.drop.paths(absPaths)`, which is `FilePane`'s `editorPathsText`
     text, at that client point;
   - anywhere else nothing happens and no toast shows.
+
+  Only for a drop a view claimed, `notifyNativeFileDrop` toasts "Couldn't get the paths of the dropped files" when
+  it held more than `MAX_DROPPED_PATHS` files (it carries no paths then, so nothing is inserted), and "Skipped N
+  dropped files without a local path" for the files the shell could not resolve (another host, a name that is not
+  UTF-8). On a Linux host whose bridge pushes drops, `resolveOsDropPaths` answers `null` for every DOM file drop
+  without asking the shell, so a WebKitGTK older than 2.50.3, which still shows `Files` to the page, shows no
+  failure toast next to the native paste.
 
   `isSafeDropPath` and the refused-count toast apply as for every other drop. The page's own DOM `drop` for the
   same gesture carries only an empty `text/uri-list`, so the handlers above leave it to its defaults.

@@ -1,9 +1,13 @@
-import type { HostPlatform, NativeDropBridge, NativeFileDrop } from "@thinkrail/contracts";
+import {
+	type HostPlatform,
+	MAX_DROPPED_PATHS,
+	type NativeDropBridge,
+	type NativeFileDrop,
+} from "@thinkrail/contracts";
 import { PathsDropEvent } from "@thinkrail/resource-renderers";
 
 const FILES_TYPE = "Files";
 const URI_LIST_TYPE = "text/uri-list";
-const MAX_DROPPED_PATHS = 256;
 const NATIVE_DROP_GLOBAL = "__THINKRAIL_NATIVE_DROP__";
 
 export interface OsDrop {
@@ -112,6 +116,7 @@ export async function resolveOsDropPaths(
 	platform: HostPlatform | null,
 	bridge: NativeDropBridge | null,
 ): Promise<string[] | null> {
+	if (platform === "linux" && typeof bridge?.subscribeFileDrops === "function") return null;
 	const fromUris = fileUriPaths(drop.uriList, platform);
 	if (fromUris.length > 0) return fromUris;
 	if (isWebContentDrop(drop.uriList)) return null;
@@ -131,12 +136,19 @@ export function readNativeFileDrop(
 	platform: HostPlatform | null,
 ): NativeFileDrop | null {
 	if (typeof value !== "object" || value === null) return null;
+	const raw = Reflect.get(value, "paths");
+	const skipped = Reflect.get(value, "skipped");
+	const tooMany = Reflect.get(value, "tooMany");
 	const x = Reflect.get(value, "x");
 	const y = Reflect.get(value, "y");
 	if (typeof x !== "number" || typeof y !== "number") return null;
 	if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-	const paths = nativeDropPaths(Reflect.get(value, "paths"), platform);
-	return paths.length > 0 ? { paths, x, y } : null;
+	if (!Number.isSafeInteger(skipped) || skipped < 0 || typeof tooMany !== "boolean") return null;
+	if (!Array.isArray(raw)) return null;
+	const paths = nativeDropPaths(raw, platform);
+	if (paths.length !== raw.length) return null;
+	if (paths.length === 0 && skipped === 0 && !tooMany) return null;
+	return { paths, skipped, tooMany, x, y };
 }
 
 export function dispatchNativeFileDrop(
@@ -154,10 +166,11 @@ export function subscribeNativeFileDrops(
 	bridge: NativeDropBridge | null,
 	platform: () => HostPlatform | null,
 	elementAt: (x: number, y: number) => Element | null,
+	onClaimed: (drop: NativeFileDrop) => void,
 ): () => void {
 	if (typeof bridge?.subscribeFileDrops !== "function") return () => {};
 	return bridge.subscribeFileDrops((value) => {
 		const drop = readNativeFileDrop(value, platform());
-		if (drop) dispatchNativeFileDrop(drop, elementAt);
+		if (drop && dispatchNativeFileDrop(drop, elementAt)) onClaimed(drop);
 	});
 }

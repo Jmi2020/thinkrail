@@ -144,9 +144,17 @@ export interface NativeMenuBridge {
 	setLabels(labels: Readonly<Record<string, string>>): void;
 }
 
-/** An OS file drop the shell resolved natively: absolute paths at a CSS-pixel viewport point. */
+/** The most paths one OS file drop may carry across a native drop bridge. */
+export const MAX_DROPPED_PATHS = 256;
+
+/**
+ * An OS file drop the shell resolved natively, at a CSS-pixel viewport point: its absolute paths (none when it held
+ * more than `MAX_DROPPED_PATHS`, `tooMany`) and how many dropped files had no local path (`skipped`).
+ */
 export interface NativeFileDrop {
 	paths: string[];
+	skipped: number;
+	tooMany: boolean;
 	x: number;
 	y: number;
 }

@@ -11,9 +11,18 @@ dawn_version=0.2.7
 here="$(cd "$(dirname "$0")" && pwd)"
 patch="$here/electrobun-$electrobun_version-linux-file-drop.patch"
 work="$(mkdir -p "${1:?usage: build-linux-devkit.sh <work-dir>}" && cd "$1" && pwd)"
+# Pinned digests of the header archives (CEF publishes SHA-1); the headers are compiled into the wrapper.
 case "$(uname -m)" in
-	x86_64) arch=x64 cef_arch=linux64 ;;
-	aarch64) arch=arm64 cef_arch=linuxarm64 ;;
+	x86_64)
+		arch=x64 cef_arch=linux64
+		cef_sha1=c8c8055f9ad040a42691be6f04fb6107e2309c8d
+		dawn_sha256=8caf413b6c452ad42d1bb814cf2474ecb2f205564fb45440833d98128d4a2097
+		;;
+	aarch64)
+		arch=arm64 cef_arch=linuxarm64
+		cef_sha1=e6eb1644e8929409bdd9abf34c553c3c9ed0b4f7
+		dawn_sha256=b819eba24374ca55e86610cb2c2b1ae71629c1f02930a411eb758e85a7071fd1
+		;;
 	*) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
 esac
 release="${HUTCH_HOME:-$HOME/.hutch}/releases/electrobun/$electrobun_version/linux-$arch"
@@ -42,7 +51,7 @@ cef_dir="$vendors/cef-$cef_version-$cef_arch"
 if [ ! -d "$cef_dir/include" ]; then
 	cef_url="https://cef-builds.spotifycdn.com/cef_binary_${cef_version//+/%2B}_${cef_arch}_minimal.tar.bz2"
 	curl -fsSL --retry 3 -o "$vendors/cef.tar.bz2" "$cef_url"
-	echo "$(curl -fsSL --retry 3 "$cef_url.sha1")  $vendors/cef.tar.bz2" | sha1sum -c --quiet -
+	echo "$cef_sha1  $vendors/cef.tar.bz2" | sha1sum -c --quiet -
 	mkdir -p "$cef_dir"
 	tar -xjf "$vendors/cef.tar.bz2" -C "$cef_dir" --strip-components=1 \
 		"cef_binary_${cef_version}_${cef_arch}_minimal/include"
@@ -53,7 +62,7 @@ dawn_dir="$vendors/electrobun-dawn-$dawn_version-linux-$arch"
 if [ ! -d "$dawn_dir/include" ]; then
 	dawn_url="https://electrobun-artifacts.blackboard.sh/electrobun-dawn/releases/$dawn_version/electrobun-dawn-linux-$arch.tar.gz"
 	curl -fsSL --retry 3 -o "$vendors/dawn.tar.gz" "$dawn_url"
-	echo "$(curl -fsSL --retry 3 "$dawn_url.sha256" | cut -d' ' -f1)  $vendors/dawn.tar.gz" | sha256sum -c --quiet -
+	echo "$dawn_sha256  $vendors/dawn.tar.gz" | sha256sum -c --quiet -
 	mkdir -p "$dawn_dir"
 	tar -xzf "$vendors/dawn.tar.gz" -C "$dawn_dir" --strip-components=1
 	rm "$vendors/dawn.tar.gz"

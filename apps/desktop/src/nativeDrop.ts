@@ -1,11 +1,14 @@
-import type { NativeDropBridge, NativeFileDrop } from "@thinkrail/contracts";
+import {
+	MAX_DROPPED_PATHS,
+	type NativeDropBridge,
+	type NativeFileDrop,
+} from "@thinkrail/contracts";
 import { prependPreloadGlobal } from "./preloadGlobals";
 
 export const NATIVE_DROP_GLOBAL = "__THINKRAIL_NATIVE_DROP__";
 export const DROP_PROBE_GLOBAL = "__THINKRAIL_DROP_PROBE__";
 
 const READ_WINDOW_MS = 2000;
-const MAX_FILE_DROP_PATHS = 256;
 const FILE_DROP_INTERVAL_MS = 250;
 const MAX_PROBE_TEXT = 16 * 1024;
 const MAX_PROBE_NAMES = 256;
@@ -68,14 +71,18 @@ export function createNativeDropBridge(
 export function readFileDropDetail(detail: unknown): NativeFileDrop | null {
 	if (typeof detail !== "object" || detail === null) return null;
 	const paths = Reflect.get(detail, "paths");
+	const skipped = Reflect.get(detail, "skipped");
+	const truncated = Reflect.get(detail, "truncated");
 	const x = Reflect.get(detail, "x");
 	const y = Reflect.get(detail, "y");
-	if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_FILE_DROP_PATHS)
-		return null;
+	if (!Array.isArray(paths)) return null;
 	if (!paths.every((path) => typeof path === "string" && path.startsWith("/"))) return null;
+	if (!Number.isSafeInteger(skipped) || skipped < 0 || typeof truncated !== "boolean") return null;
 	if (typeof x !== "number" || typeof y !== "number") return null;
 	if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-	return { paths: [...paths], x, y };
+	const tooMany = truncated || paths.length > MAX_DROPPED_PATHS;
+	if (!tooMany && paths.length === 0 && skipped === 0) return null;
+	return { paths: tooMany ? [] : [...paths], skipped, tooMany, x, y };
 }
 
 export function createFileDropForwarder(

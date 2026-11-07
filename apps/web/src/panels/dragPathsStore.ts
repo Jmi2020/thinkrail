@@ -1,3 +1,4 @@
+import type { NativeFileDrop } from "@thinkrail/contracts";
 import { i18n } from "@thinkrail/locales/react";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { type PathDragContext, type ResolvedPathDrag, readPathDrag } from "./dragPaths";
@@ -17,6 +18,13 @@ export function readTreeDrag(dataTransfer: DataTransfer): ResolvedPathDrag[] {
 
 export function notifyRefusedPaths(refused: number): void {
 	if (refused > 0) toast.error(i18n.t("panels.dragPaths.refused", { count: refused }));
+}
+
+export function notifyNativeFileDrop(drop: NativeFileDrop): void {
+	if (drop.tooMany) toast.error(i18n.t("panels.dragPaths.unavailable"));
+	if (drop.skipped > 0) {
+		toast.error(i18n.t("panels.dragPaths.unresolved", { count: drop.skipped }));
+	}
 }
 
 export async function readOsDropPaths(dataTransfer: DataTransfer): Promise<string[]> {

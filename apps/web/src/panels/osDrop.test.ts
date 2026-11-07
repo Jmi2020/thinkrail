@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import type { NativeDropBridge, NativeFileDrop } from "@thinkrail/contracts";
+import {
+	MAX_DROPPED_PATHS,
+	type NativeDropBridge,
+	type NativeFileDrop,
+} from "@thinkrail/contracts";
 import { PathsDropEvent } from "@thinkrail/resource-renderers";
 import {
 	dispatchNativeFileDrop,
@@ -251,14 +255,30 @@ function dropTarget(handle: boolean) {
 	return { element: target as unknown as Element, events };
 }
 
+function push(paths: unknown, extra: Record<string, unknown> = {}) {
+	return { paths, skipped: 0, tooMany: false, x: 10, y: 20.5, ...extra };
+}
+
+function pushed(paths: string[], extra: Partial<NativeFileDrop> = {}): NativeFileDrop {
+	return { paths, skipped: 0, tooMany: false, x: 10, y: 20.5, ...extra };
+}
+
 describe("readNativeFileDrop", () => {
-	it("keeps 1–256 paths that are absolute on the host and a finite point", () => {
-		expect(readNativeFileDrop({ paths: ["/a b", "/c"], x: 10, y: 20.5 }, "linux")).toEqual({
-			paths: ["/a b", "/c"],
-			x: 10,
-			y: 20.5,
-		});
-		expect(readNativeFileDrop({ paths: ["C:\\a"], x: 0, y: 0 }, "win32")?.paths).toEqual(["C:\\a"]);
+	it("keeps up to MAX_DROPPED_PATHS paths absolute on the host, the skip count and a finite point", () => {
+		expect(readNativeFileDrop(push(["/a b", "/c"]), "linux")).toEqual(pushed(["/a b", "/c"]));
+		expect(readNativeFileDrop(push(["C:\\a"]), "win32")?.paths).toEqual(["C:\\a"]);
+		expect(
+			readNativeFileDrop(push(Array(MAX_DROPPED_PATHS).fill("/a")), "linux")?.paths,
+		).toHaveLength(MAX_DROPPED_PATHS);
+	});
+
+	it("keeps a drop that only reports skipped files or too many files", () => {
+		expect(readNativeFileDrop(push([], { skipped: 2 }), "linux")).toEqual(
+			pushed([], { skipped: 2 }),
+		);
+		expect(readNativeFileDrop(push([], { tooMany: true }), "linux")).toEqual(
+			pushed([], { tooMany: true }),
+		);
 	});
 
 	it("ignores any other push", () => {
@@ -266,23 +286,27 @@ describe("readNativeFileDrop", () => {
 			null,
 			"/a",
 			[],
-			{ paths: [], x: 0, y: 0 },
-			{ paths: ["a"], x: 0, y: 0 },
-			{ paths: ["/a", 1], x: 0, y: 0 },
-			{ paths: Array(257).fill("/a"), x: 0, y: 0 },
-			{ paths: ["/a"], x: Number.NaN, y: 0 },
-			{ paths: ["/a"], x: 0, y: Number.NEGATIVE_INFINITY },
-			{ paths: ["/a"], x: "1", y: 0 },
-			{ paths: ["/a"], x: 0 },
+			push([]),
+			push(["a"]),
+			push(["/a", 1]),
+			push("/a"),
+			push(Array(MAX_DROPPED_PATHS + 1).fill("/a")),
+			push(["/a"], { skipped: -1 }),
+			push(["/a"], { skipped: 0.5 }),
+			push(["/a"], { tooMany: "no" }),
+			push(["/a"], { x: Number.NaN }),
+			push(["/a"], { y: Number.NEGATIVE_INFINITY }),
+			push(["/a"], { x: "1" }),
+			{ paths: ["/a"], x: 0, y: 0 },
 		]) {
 			expect(readNativeFileDrop(value, "linux")).toBeNull();
 		}
-		expect(readNativeFileDrop({ paths: ["/a"], x: 0, y: 0 }, "win32")).toBeNull();
+		expect(readNativeFileDrop(push(["/a"]), "win32")).toBeNull();
 	});
 });
 
 describe("dispatchNativeFileDrop", () => {
-	const drop: NativeFileDrop = { paths: ["/a", "/b c"], x: 30, y: 40 };
+	const drop: NativeFileDrop = { paths: ["/a", "/b c"], skipped: 0, tooMany: false, x: 30, y: 40 };
 
 	it("dispatches a bubbling, cancelable PathsDropEvent at the element under the point", () => {
 		const { element, events } = dropTarget(true);
@@ -308,49 +332,72 @@ describe("dispatchNativeFileDrop", () => {
 	});
 });
 
-describe("subscribeNativeFileDrops", () => {
-	function pushBridge() {
-		const listeners = new Set<(drop: NativeFileDrop) => void>();
-		const value: NativeDropBridge = {
-			readDroppedPaths: async () => [],
-			subscribeFileDrops: (listener) => {
-				listeners.add(listener);
-				return () => listeners.delete(listener);
-			},
-		};
-		return {
-			value,
-			push: (drop: unknown) => {
-				for (const listener of listeners) listener(drop as NativeFileDrop);
-			},
-			listeners,
-		};
-	}
+function pushBridge() {
+	const listeners = new Set<(drop: NativeFileDrop) => void>();
+	const value: NativeDropBridge & { calls: number } = {
+		calls: 0,
+		readDroppedPaths: async () => {
+			value.calls += 1;
+			return ["/a"];
+		},
+		subscribeFileDrops: (listener) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+	};
+	return {
+		value,
+		push: (drop: unknown) => {
+			for (const listener of listeners) listener(drop as NativeFileDrop);
+		},
+		listeners,
+	};
+}
 
-	it("validates each push with the current host platform and dispatches it", () => {
+describe("subscribeNativeFileDrops", () => {
+	it("validates each push with the current host platform, dispatches it and reports claimed drops", () => {
 		const shell = pushBridge();
 		const { element, events } = dropTarget(true);
+		const claimed: NativeFileDrop[] = [];
 		let platform: "linux" | "win32" = "linux";
 		const stop = subscribeNativeFileDrops(
 			shell.value,
 			() => platform,
 			() => element,
+			(drop) => claimed.push(drop),
 		);
-		shell.push({ paths: ["/a"], x: 1, y: 2 });
-		shell.push({ paths: ["relative"], x: 1, y: 2 });
+		shell.push(push(["/a"], { skipped: 1 }));
+		shell.push(push(["relative"]));
+		shell.push(push([], { tooMany: true }));
 		platform = "win32";
-		shell.push({ paths: ["/a"], x: 1, y: 2 });
-		expect(events.map((event) => event.paths)).toEqual([["/a"]]);
+		shell.push(push(["/a"]));
+		expect(events.map((event) => event.paths)).toEqual([["/a"], []]);
+		expect(claimed).toEqual([pushed(["/a"], { skipped: 1 }), pushed([], { tooMany: true })]);
 		stop();
 		expect(shell.listeners.size).toBe(0);
 	});
 
+	it("reports nothing for a drop no view claimed", () => {
+		const shell = pushBridge();
+		const claimed: NativeFileDrop[] = [];
+		subscribeNativeFileDrops(
+			shell.value,
+			() => "linux",
+			() => dropTarget(false).element,
+			(drop) => claimed.push(drop),
+		);
+		shell.push(push([], { tooMany: true }));
+		expect(claimed).toEqual([]);
+	});
+
 	it("does nothing without a shell that pushes drops", () => {
+		const ignore = () => {};
 		expect(() =>
 			subscribeNativeFileDrops(
 				null,
 				() => "linux",
 				() => null,
+				ignore,
 			)(),
 		).not.toThrow();
 		const readOnly: NativeDropBridge = { readDroppedPaths: async () => [] };
@@ -359,7 +406,27 @@ describe("subscribeNativeFileDrops", () => {
 				readOnly,
 				() => "linux",
 				() => null,
+				ignore,
 			)(),
 		).not.toThrow();
+	});
+});
+
+describe("resolveOsDropPaths with a shell that pushes native drops", () => {
+	const drop: OsDrop = { uriList: "", names: ["a"] };
+
+	it("leaves a Linux DOM file drop to the native push, without asking the shell or toasting", async () => {
+		const shell = pushBridge();
+		await expect(resolveOsDropPaths(drop, "linux", shell.value)).resolves.toBeNull();
+		await expect(
+			resolveOsDropPaths({ uriList: "file:///tmp/a", names: ["a"] }, "linux", shell.value),
+		).resolves.toBeNull();
+		expect(shell.value.calls).toBe(0);
+	});
+
+	it("still asks the shell on other hosts", async () => {
+		const shell = pushBridge();
+		await expect(resolveOsDropPaths(drop, "darwin", shell.value)).resolves.toEqual(["/a"]);
+		expect(shell.value.calls).toBe(1);
 	});
 });

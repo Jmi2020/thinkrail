@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useAppStore } from "../store";
+import { notifyNativeFileDrop } from "./dragPathsStore";
 import { readNativeDropBridge, subscribeNativeFileDrops } from "./osDrop";
 
 export function useNativeFileDrops(): void {
@@ -9,6 +10,7 @@ export function useNativeFileDrops(): void {
 				readNativeDropBridge(),
 				() => useAppStore.getState().hostPlatform,
 				(x, y) => document.elementFromPoint(x, y),
+				notifyNativeFileDrop,
 			),
 		[],
 	);

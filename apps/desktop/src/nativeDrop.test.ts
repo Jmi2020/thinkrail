@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { NativeFileDrop } from "@thinkrail/contracts";
+import { MAX_DROPPED_PATHS, type NativeFileDrop } from "@thinkrail/contracts";
 import {
 	createDropProbeLog,
 	createFileDropForwarder,
@@ -222,51 +222,72 @@ describe("drop probe log", () => {
 	});
 });
 
+function detail(paths: unknown, extra: Record<string, unknown> = {}) {
+	return { paths, skipped: 0, truncated: false, x: 1, y: 2, ...extra };
+}
+
+function drop(paths: string[], extra: Partial<NativeFileDrop> = {}): NativeFileDrop {
+	return { paths, skipped: 0, tooMany: false, x: 1, y: 2, ...extra };
+}
+
 describe("native file drops", () => {
 	test("the bridge passes file-drop subscriptions through to the shell's push", () => {
 		const { bridge, fileDropListeners } = setup();
 		const seen: NativeFileDrop[] = [];
-		const stop = bridge.subscribeFileDrops?.((drop) => seen.push(drop));
+		const stop = bridge.subscribeFileDrops?.((pushed) => seen.push(pushed));
 		expect(fileDropListeners).toHaveLength(1);
-		fileDropListeners[0]?.({ paths: ["/tmp/a"], x: 1, y: 2 });
-		expect(seen).toEqual([{ paths: ["/tmp/a"], x: 1, y: 2 }]);
+		fileDropListeners[0]?.(drop(["/tmp/a"]));
+		expect(seen).toEqual([drop(["/tmp/a"])]);
 		stop?.();
 		expect(fileDropListeners).toHaveLength(0);
 	});
 
-	test("readFileDropDetail keeps 1–256 absolute paths and a finite point", () => {
-		expect(readFileDropDetail({ paths: ["/tmp/a b", "/tmp/naïve"], x: 430, y: 700 })).toEqual({
-			paths: ["/tmp/a b", "/tmp/naïve"],
-			x: 430,
-			y: 700,
-		});
-		expect(
-			readFileDropDetail({ paths: Array(256).fill("/tmp/a"), x: -1, y: 0.5 })?.paths,
-		).toHaveLength(256);
+	test("readFileDropDetail keeps up to MAX_DROPPED_PATHS absolute paths, the skipped count and a finite point", () => {
+		expect(readFileDropDetail(detail(["/tmp/a b", "/tmp/naïve"], { x: 430, y: 700 }))).toEqual(
+			drop(["/tmp/a b", "/tmp/naïve"], { x: 430, y: 700 }),
+		);
+		expect(readFileDropDetail(detail(Array(MAX_DROPPED_PATHS).fill("/tmp/a")))?.paths).toHaveLength(
+			MAX_DROPPED_PATHS,
+		);
+		expect(readFileDropDetail(detail(["/tmp/a"], { skipped: 2 }))).toEqual(
+			drop(["/tmp/a"], { skipped: 2 }),
+		);
+		expect(readFileDropDetail(detail([], { skipped: 1 }))).toEqual(drop([], { skipped: 1 }));
+	});
+
+	test("readFileDropDetail turns a truncated or oversized drop into tooMany with no paths", () => {
+		expect(readFileDropDetail(detail(["/tmp/a"], { truncated: true, skipped: 3 }))).toEqual(
+			drop([], { tooMany: true, skipped: 3 }),
+		);
+		expect(readFileDropDetail(detail(Array(MAX_DROPPED_PATHS + 1).fill("/tmp/a")))).toEqual(
+			drop([], { tooMany: true }),
+		);
 	});
 
 	test("readFileDropDetail leaves control characters for the web to refuse per path", () => {
-		expect(readFileDropDetail({ paths: ["/tmp/line\nbreak"], x: 0, y: 0 })?.paths).toEqual([
-			"/tmp/line\nbreak",
-		]);
+		expect(readFileDropDetail(detail(["/tmp/line\nbreak"]))?.paths).toEqual(["/tmp/line\nbreak"]);
 	});
 
 	test("readFileDropDetail rejects anything else", () => {
-		for (const detail of [
+		for (const value of [
 			null,
 			"/tmp/a",
 			[],
-			{ paths: [], x: 0, y: 0 },
-			{ paths: ["tmp/a"], x: 0, y: 0 },
-			{ paths: ["/tmp/a", 7], x: 0, y: 0 },
-			{ paths: "/tmp/a", x: 0, y: 0 },
-			{ paths: Array(257).fill("/tmp/a"), x: 0, y: 0 },
-			{ paths: ["/tmp/a"], x: Number.NaN, y: 0 },
-			{ paths: ["/tmp/a"], x: 0, y: Number.POSITIVE_INFINITY },
-			{ paths: ["/tmp/a"], x: "1", y: 0 },
-			{ paths: ["/tmp/a"], y: 0 },
+			detail([]),
+			detail(["tmp/a"]),
+			detail(["/tmp/a", 7]),
+			detail("/tmp/a"),
+			detail(["/tmp/a"], { skipped: -1 }),
+			detail(["/tmp/a"], { skipped: 1.5 }),
+			detail(["/tmp/a"], { skipped: "1" }),
+			detail(["/tmp/a"], { truncated: 1 }),
+			detail(["/tmp/a"], { x: Number.NaN }),
+			detail(["/tmp/a"], { y: Number.POSITIVE_INFINITY }),
+			detail(["/tmp/a"], { x: "1" }),
+			{ paths: ["/tmp/a"], skipped: 0, x: 0, y: 0 },
+			{ paths: ["/tmp/a"], truncated: false, x: 0, y: 0 },
 		]) {
-			expect(readFileDropDetail(detail)).toBeNull();
+			expect(readFileDropDetail(value)).toBeNull();
 		}
 	});
 
@@ -274,25 +295,22 @@ describe("native file drops", () => {
 		let now = 10_000;
 		const sent: NativeFileDrop[] = [];
 		const forward = createFileDropForwarder(
-			(drop) => sent.push(drop),
+			(pushed) => sent.push(pushed),
 			() => now,
 		);
-		forward({ paths: ["/tmp/a"], x: 1, y: 2 });
+		forward(detail(["/tmp/a"]));
 		now += 249;
-		forward({ paths: ["/tmp/b"], x: 1, y: 2 });
+		forward(detail(["/tmp/b"]));
 		now += 1;
-		forward({ paths: ["relative"], x: 1, y: 2 });
-		forward({ paths: ["/tmp/c"], x: 3, y: 4 });
-		expect(sent).toEqual([
-			{ paths: ["/tmp/a"], x: 1, y: 2 },
-			{ paths: ["/tmp/c"], x: 3, y: 4 },
-		]);
+		forward(detail(["relative"]));
+		forward(detail(["/tmp/c"], { x: 3, y: 4 }));
+		expect(sent).toEqual([drop(["/tmp/a"]), drop(["/tmp/c"], { x: 3, y: 4 })]);
 	});
 
 	test("the forwarder copies the paths it sends", () => {
 		const sent: NativeFileDrop[] = [];
 		const paths = ["/tmp/a"];
-		createFileDropForwarder((drop) => sent.push(drop))({ paths, x: 0, y: 0 });
+		createFileDropForwarder((pushed) => sent.push(pushed))(detail(paths));
 		paths.push("/tmp/b");
 		expect(sent[0]?.paths).toEqual(["/tmp/a"]);
 	});

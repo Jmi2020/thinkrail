@@ -414,20 +414,31 @@ Electrobun change, not in any release yet) connects `drag-data-received` and `dr
 `WebKitWebView`. Both run before WebKit's own drop target, which WebKit connects with `connect_after`, and neither
 claims the drop, so WebKit, the page's `drop` event and text, link and in-app drags behave as before:
 - WebKit fetches every drag's `text/uri-list` on its first `drag-motion`. For a drag whose source widget is not in
-  this process, the wrapper keeps the `g_filename_from_uri` local paths. It skips remote hosts (only an empty host or
-  `localhost` counts), non-file URIs and non-UTF-8 names. An in-app drag, such as the Files-tree drag, is skipped
-  whole.
-- When that drag drops, the wrapper emits the `file-drop` webview event `{ paths, x, y }`. The point is the widget's
-  logical drop point divided by the page zoom, rounded: CSS pixels in the webview's viewport.
+  this process, the wrapper reads that list (`collectFileDrop` in the patch's `file_drop.h`). It ignores non-`file:`
+  URIs (links). It keeps the `g_filename_from_uri` local paths of `file:` URIs, at most 256, and stops reading at the
+  first path beyond that (`truncated`). It counts `file:` URIs that name no local path (another host, since only an
+  empty host or `localhost` counts, or a non-UTF-8 name) as `skipped`. An in-app drag, such as the Files-tree drag,
+  is skipped whole.
+- When that drag drops, the wrapper emits the `file-drop` webview event `{ paths, skipped, truncated, x, y }` if it
+  found a path or a skipped entry. The point is the widget's logical drop point divided by the page zoom, rounded:
+  CSS pixels in the webview's viewport.
+- Only the native layer emits `file-drop`. Electrobun's page-side event bridges (`__electrobunEventBridge`,
+  `__electrobunInternalBridge`) reach the same event dispatch, so the patch's `parseWebviewEventBridgeMessage` refuses
+  that name: page script cannot forge a drop.
+- A drag released before WebKit's data request is answered reports nothing. GTK delivers the late `text/uri-list`
+  after `drag-drop`, if at all; the wrapper keeps it until the next drag's list or drop releases it. WebKit's own drop
+  of that gesture is unaffected.
 
 Main listens on `file-drop-<webview id>` on every platform; only a patched Linux build emits it. `nativeDrop.ts`
-(`createFileDropForwarder`) forwards a drop as the one-way `nativeFileDrop` webview message only if it carries 1–256
-absolute POSIX paths (strings starting with `/`) and finite coordinates, and at most one drop per 250 ms. The
-preload hands it to the bridge's `subscribeFileDrops` listeners. The web re-validates it, finds the drop target with
-`elementFromPoint` and refuses unsafe paths per path with its toast ([[submodule-web-panels]]). WebKit's own handling
-of the same drop is untouched. The page's `drop` sees only an empty `text/uri-list`, so it inserts nothing, and
-WebKit's default load of the `file://` URL, where the page leaves the drop to WebKit, is refused by the window's
-navigation rules.
+(`createFileDropForwarder`, `readFileDropDetail`) checks the shape: an array of absolute POSIX paths (strings starting
+with `/`), a non-negative integer `skipped`, a boolean `truncated` and finite coordinates. A drop that was `truncated`
+or holds more than `MAX_DROPPED_PATHS` (256, [[module-contracts]]) paths goes out as `tooMany` with no paths. It
+forwards at most one drop per 250 ms as the one-way `nativeFileDrop` webview message. The preload hands it to the
+bridge's `subscribeFileDrops` listeners. The web re-validates it, finds the drop target with `elementFromPoint`, and
+toasts a `tooMany` or `skipped` drop that a view claimed and every unsafe path it refuses ([[submodule-web-panels]]).
+WebKit's own handling of the same drop is untouched. The page's `drop` sees only an empty `text/uri-list`, so it
+inserts nothing, and WebKit's default load of the `file://` URL, where the page leaves the drop to WebKit, is refused
+by the window's navigation rules.
 
 **Carrying the patch.** Electrobun 2.x is not an npm package. Hutch downloads the release devkit (the native
 libraries plus the TypeScript SDK under `api/`) to `~/.hutch/releases/electrobun/<version>/<target>` and projects
@@ -436,7 +447,8 @@ GTK 3, Ayatana AppIndicator and PipeWire development packages:
 1. Build once normally, so Hutch downloads the release devkit.
 2. Run `native-patches/build-linux-devkit.sh <work-dir>` (x64 or arm64). It:
    - checks out Electrobun `v2.0.8` at its tag commit and applies the patch;
-   - fetches the CEF and electrobun-dawn headers that `package/build.ts` vendors, both checksum-verified;
+   - fetches the CEF and electrobun-dawn headers that `package/build.ts` vendors, each checked against a digest
+     pinned in the script (CEF's published SHA-1, the electrobun-dawn SHA-256), since the headers are compiled in;
    - compiles `libNativeWrapper.so` with `build.ts`'s units, flags and link line, and runs the patch's native test;
    - writes a copy of the release devkit that holds the patched library and the patched SDK files.
 

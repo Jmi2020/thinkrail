@@ -578,15 +578,19 @@ export async function installNativeFileDropShell(page: Page): Promise<void> {
 	});
 }
 
-type PushNativeFileDrop = (drop: { paths: string[]; x: number; y: number }) => boolean;
+type NativeFileDropPush = {
+	paths: string[];
+	x: number;
+	y: number;
+	skipped?: number;
+	tooMany?: boolean;
+};
+type PushNativeFileDrop = (drop: NativeFileDropPush) => boolean;
 
-export function pushNativeFileDrop(
-	page: Page,
-	drop: { paths: string[]; x: number; y: number },
-): Promise<boolean> {
+export function pushNativeFileDrop(page: Page, drop: NativeFileDropPush): Promise<boolean> {
 	return page.evaluate(
 		(value) => (Reflect.get(globalThis, "__e2ePushNativeFileDrop") as PushNativeFileDrop)(value),
-		drop,
+		{ skipped: 0, tooMany: false, ...drop },
 	);
 }
 
@@ -601,7 +605,13 @@ export function pushNativeFileDropOn(
 			const box = element.getBoundingClientRect();
 			if (box.height === 0) return false;
 			const push = Reflect.get(globalThis, "__e2ePushNativeFileDrop") as PushNativeFileDrop;
-			return push({ paths, x: box.left + dx, y: box.top + box.height / 2 });
+			return push({
+				paths,
+				skipped: 0,
+				tooMany: false,
+				x: box.left + dx,
+				y: box.top + box.height / 2,
+			});
 		},
 		{ paths, dx },
 	);

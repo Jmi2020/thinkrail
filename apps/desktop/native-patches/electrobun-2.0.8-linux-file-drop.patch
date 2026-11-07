@@ -1,39 +1,44 @@
-From f58f8b7f934c368da7633d3518ac758a963e74c7 Mon Sep 17 00:00:00 2001
+From 8d2d6f5e0f4a0681aa468b63a9701ec567797c6f Mon Sep 17 00:00:00 2001
 From: Jmi2020 <astorga216@gmail.com>
 Date: Fri, 6 Nov 2026 19:48:30 -0800
 Subject: [PATCH] Report native file drops from the Linux system webview
 
 WebKitGTK withholds the paths of files dropped from another application
 from the page (no file:// entries in text/uri-list, and since 2.50.3 no
-File objects either). The Linux system webview now remembers the local
-paths of an external drag's text/uri-list, which WebKit prefetches on
-drag-motion, and emits a `file-drop` webview event with { paths, x, y }
-(CSS pixels) when that drag drops. Both handlers run before WebKit's own
+File objects either). The Linux system webview now reads the text/uri-list
+that WebKit prefetches on an external drag's first drag-motion and, when
+that drag drops, emits a `file-drop` webview event with
+{ paths, skipped, truncated, x, y }: at most 256 local paths, the number
+of file: URIs that name no local path, whether more files were dropped,
+and the drop point in CSS pixels. Both handlers run before WebKit's own
 drop target and never claim the drop, so page drops, text and link drags
-and in-app drags are unchanged.
+and in-app drags are unchanged. The page-side event bridges refuse
+`file-drop`, so page script cannot forge one.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../docs/electrobun/apis/browser-view.mdx     | 24 ++++++-
+ .../docs/electrobun/apis/browser-view.mdx     | 38 +++++++-
  .../content/docs/electrobun/apis/events.mdx   |  3 +-
  package/hutch.config.ts                       |  3 +-
- package/scripts/test-file-drop-native.js      | 67 +++++++++++++++++++
- package/src/native/linux/nativeWrapper.cpp    | 60 +++++++++++++++++
- package/src/native/shared/file_drop.h         | 36 ++++++++++
- package/src/native/shared/file_drop_test.cpp  | 31 +++++++++
+ package/scripts/test-file-drop-native.js      | 67 ++++++++++++++
+ package/src/native/linux/nativeWrapper.cpp    | 62 +++++++++++++
+ package/src/native/shared/file_drop.h         | 84 +++++++++++++++++
+ package/src/native/shared/file_drop_test.cpp  | 90 +++++++++++++++++++
  package/src/sdks/main/core/BrowserView.ts     |  3 +-
- package/src/sdks/main/events/webviewEvents.ts |  5 ++
+ package/src/sdks/main/events/webviewEvents.ts | 11 +++
+ .../src/sdks/main/proc/eventBridge.test.ts    | 15 +++-
+ package/src/sdks/main/proc/eventBridge.ts     |  6 +-
  package/src/sdks/main/proc/native.ts          |  4 +-
- 10 files changed, 230 insertions(+), 6 deletions(-)
+ 12 files changed, 377 insertions(+), 9 deletions(-)
  create mode 100644 package/scripts/test-file-drop-native.js
  create mode 100644 package/src/native/shared/file_drop.h
  create mode 100644 package/src/native/shared/file_drop_test.cpp
 
 diff --git a/docs/src/content/docs/electrobun/apis/browser-view.mdx b/docs/src/content/docs/electrobun/apis/browser-view.mdx
-index ab2b6d3..30b6636 100644
+index ab2b6d3..3eeb0e5 100644
 --- a/docs/src/content/docs/electrobun/apis/browser-view.mdx
 +++ b/docs/src/content/docs/electrobun/apis/browser-view.mdx
-@@ -338,8 +338,28 @@ stopWatchingCreatedViews();
+@@ -338,8 +338,42 @@ stopWatchingCreatedViews();
  
  Supported instance event names are `will-navigate`, `did-navigate`,
  `did-navigate-in-page`, `did-commit-navigation`, `dom-ready`,
@@ -45,17 +50,31 @@ index ab2b6d3..30b6636 100644
 +### File drops
 +
 +WebKitGTK does not give the page the paths of files dropped from another
-+application. On Linux, the system webview reports them as `file-drop`: the
-+local paths of the dropped files and the drop point in CSS pixels relative to
-+the webview. Remote URIs and drags that start inside the app are not reported.
-+The page still receives its normal `drop` event, so call `preventDefault()`
-+there if the page itself should do nothing with the drop.
++application. On Linux, the system webview reports them as `file-drop`:
++
++- `paths`: the local paths of the dropped files, at most 256;
++- `truncated`: `true` when the drop held more local files than that;
++- `skipped`: how many dropped `file:` URIs named no local path (another host,
++  a name that is not UTF-8);
++- `x`, `y`: the drop point in CSS pixels relative to the webview.
++
++Links and other non-`file:` URIs are ignored, and drags that start inside the
++app are not reported. Only the native layer emits `file-drop`; the page-side
++event bridges refuse it, so page script cannot forge one. The page still
++receives its normal `drop` event, so call `preventDefault()` there if the page
++itself should do nothing with the drop.
 +
 +```ts
++type FileDrop = {
++  paths: string[];
++  skipped: number;
++  truncated: boolean;
++  x: number;
++  y: number;
++};
++
 +win.webview.on("file-drop", (event) => {
-+  const { paths, x, y } = (
-+    event as { data: { detail: { paths: string[]; x: number; y: number } } }
-+  ).data.detail;
++  const { paths, x, y } = (event as { data: { detail: FileDrop } }).data.detail;
 +  console.log(`Dropped ${paths.join(", ")} at ${x},${y}`);
 +});
 +```
@@ -173,7 +192,7 @@ index 0000000..117235f
 +	removeTemporaryDirectory(temporaryDirectory);
 +}
 diff --git a/package/src/native/linux/nativeWrapper.cpp b/package/src/native/linux/nativeWrapper.cpp
-index 58b57b2..9105863 100644
+index 58b57b2..721e9cb 100644
 --- a/package/src/native/linux/nativeWrapper.cpp
 +++ b/package/src/native/linux/nativeWrapper.cpp
 @@ -79,6 +79,7 @@
@@ -191,7 +210,7 @@ index 58b57b2..9105863 100644
 +
 +    // Local paths of an external drag, held until that drag drops
 +    GdkDragContext* fileDropContext = nullptr;
-+    std::vector<std::string> fileDropPaths;
++    electrobun::FileDrop fileDrop;
      
      WebKitWebViewImpl(uint32_t webviewId,
                        GtkWidget* window,
@@ -213,7 +232,7 @@ index 58b57b2..9105863 100644
          if (webview) {
              g_object_remove_weak_pointer(G_OBJECT(webview), reinterpret_cast<gpointer*>(&webview));
              webview = nullptr;
-@@ -3765,6 +3774,57 @@ public:
+@@ -3765,6 +3774,59 @@ public:
          }
      }
      
@@ -222,7 +241,7 @@ index 58b57b2..9105863 100644
 +            g_object_unref(fileDropContext);
 +            fileDropContext = nullptr;
 +        }
-+        fileDropPaths.clear();
++        fileDrop = {};
 +    }
 +
 +    // WebKitGTK withholds dropped file paths from the page, so the native side
@@ -238,18 +257,20 @@ index 58b57b2..9105863 100644
 +            return;
 +        }
 +        gchar** uris = gtk_selection_data_get_uris(data);
-+        for (gchar** uri = uris; uri && *uri; ++uri) {
++        impl->fileDrop = electrobun::collectFileDrop(uris, [](const char* uri) {
++            std::optional<std::string> local;
 +            gchar* hostname = nullptr;
-+            gchar* path = g_filename_from_uri(*uri, &hostname, nullptr);
++            gchar* path = g_filename_from_uri(uri, &hostname, nullptr);
 +            if (path && (!hostname || g_ascii_strcasecmp(hostname, "localhost") == 0) &&
 +                g_utf8_validate(path, -1, nullptr)) {
-+                impl->fileDropPaths.emplace_back(path);
++                local = path;
 +            }
 +            g_free(hostname);
 +            g_free(path);
-+        }
++            return local;
++        });
 +        g_strfreev(uris);
-+        if (!impl->fileDropPaths.empty()) {
++        if (!impl->fileDrop.empty()) {
 +            impl->fileDropContext = GDK_DRAG_CONTEXT(g_object_ref(context));
 +        }
 +    }
@@ -259,7 +280,7 @@ index 58b57b2..9105863 100644
 +        if (context == impl->fileDropContext && impl->eventHandler) {
 +            const double zoom = webkit_web_view_get_zoom_level(WEBKIT_WEB_VIEW(widget));
 +            std::string eventData = electrobun::serializeFileDropEvent(
-+                impl->fileDropPaths,
++                impl->fileDrop,
 +                electrobun::fileDropCssPixel(x, zoom),
 +                electrobun::fileDropCssPixel(y, zoom));
 +            impl->eventHandler(impl->webviewId, strdup("file-drop"), strdup(eventData.c_str()));
@@ -273,10 +294,10 @@ index 58b57b2..9105863 100644
          if (impl->eventHandler) {
 diff --git a/package/src/native/shared/file_drop.h b/package/src/native/shared/file_drop.h
 new file mode 100644
-index 0000000..b2c74cb
+index 0000000..b19298d
 --- /dev/null
 +++ b/package/src/native/shared/file_drop.h
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,84 @@
 +// Payload for the `file-drop` webview event: the local paths of files dropped
 +// from another application, and the drop point in CSS pixels.
 +
@@ -285,12 +306,60 @@ index 0000000..b2c74cb
 +
 +#include <algorithm>
 +#include <cmath>
++#include <cstddef>
++#include <optional>
 +#include <string>
 +#include <vector>
 +
 +#include "dialog_paths.h"
 +
 +namespace electrobun {
++
++constexpr std::size_t kFileDropMaxPaths = 256;
++
++struct FileDrop {
++    std::vector<std::string> paths;
++    // file: URIs that name no local path (another host, a non-UTF-8 name).
++    std::size_t skipped = 0;
++    // The drop held more than kFileDropMaxPaths local files; `paths` stops there.
++    bool truncated = false;
++
++    bool empty() const { return paths.empty() && skipped == 0; }
++};
++
++inline bool isFileUri(const char* uri) {
++    static constexpr char scheme[] = "file:";
++    for (std::size_t index = 0; index + 1 < sizeof(scheme); ++index) {
++        const char c = uri[index];
++        if ((c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c) != scheme[index]) {
++            return false;
++        }
++    }
++    return true;
++}
++
++// Reads a drag's URI list (NULL-terminated). Links and other schemes are not
++// files and are ignored; `localPath(uri)` resolves a file: URI or returns
++// nothing.
++template <typename LocalPath>
++FileDrop collectFileDrop(const char* const* uris, LocalPath localPath) {
++    FileDrop drop;
++    for (; uris && *uris; ++uris) {
++        if (!isFileUri(*uris)) {
++            continue;
++        }
++        std::optional<std::string> path = localPath(*uris);
++        if (!path) {
++            ++drop.skipped;
++        } else if (drop.paths.size() == kFileDropMaxPaths) {
++            drop.truncated = true;
++            break;
++        } else {
++            drop.paths.push_back(std::move(*path));
++        }
++    }
++    return drop;
++}
 +
 +// Toolkit drop coordinates are logical (device-independent) pixels; page zoom
 +// scales CSS pixels on top of them.
@@ -303,11 +372,11 @@ index 0000000..b2c74cb
 +    return std::lround(std::clamp(css, -1e9, 1e9));
 +}
 +
-+inline std::string serializeFileDropEvent(const std::vector<std::string>& paths,
-+                                          long x,
-+                                          long y) {
-+    return "{\"paths\":" + serializeDialogPaths(paths) + ",\"x\":" + std::to_string(x) +
-+           ",\"y\":" + std::to_string(y) + "}";
++inline std::string serializeFileDropEvent(const FileDrop& drop, long x, long y) {
++    return "{\"paths\":" + serializeDialogPaths(drop.paths) +
++           ",\"skipped\":" + std::to_string(drop.skipped) +
++           ",\"truncated\":" + (drop.truncated ? "true" : "false") +
++           ",\"x\":" + std::to_string(x) + ",\"y\":" + std::to_string(y) + "}";
 +}
 +
 +} // namespace electrobun
@@ -315,17 +384,32 @@ index 0000000..b2c74cb
 +#endif // ELECTROBUN_FILE_DROP_H
 diff --git a/package/src/native/shared/file_drop_test.cpp b/package/src/native/shared/file_drop_test.cpp
 new file mode 100644
-index 0000000..e31d35c
+index 0000000..4ba8c82
 --- /dev/null
 +++ b/package/src/native/shared/file_drop_test.cpp
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,90 @@
 +#include "file_drop.h"
 +
 +#include <cassert>
 +#include <limits>
 +
++namespace {
++
++std::optional<std::string> localOnly(const char* uri) {
++    const std::string value(uri);
++    if (value.rfind("file:///", 0) != 0 || value.find("bad") != std::string::npos) {
++        return std::nullopt;
++    }
++    return value.substr(7);
++}
++
++} // namespace
++
 +int main() {
++    using electrobun::collectFileDrop;
++    using electrobun::FileDrop;
 +    using electrobun::fileDropCssPixel;
++    using electrobun::kFileDropMaxPaths;
 +    using electrobun::serializeFileDropEvent;
 +
 +    assert(fileDropCssPixel(300, 1.0) == 300);
@@ -339,14 +423,58 @@ index 0000000..e31d35c
 +    assert(fileDropCssPixel(1e300, 1e-300) == 0);
 +    assert(fileDropCssPixel(-12, 1.0) == -12);
 +
-+    assert(serializeFileDropEvent({}, 0, 0) == "{\"paths\":[],\"x\":0,\"y\":0}");
-+    assert(
-+        serializeFileDropEvent(
-+            {"/tmp/with space & 'quote'.txt", "/tmp/caf\xc3\xa9", "/tmp/line\nbreak\"q\\"},
-+            12,
-+            -3) ==
-+        "{\"paths\":[\"/tmp/with space & 'quote'.txt\",\"/tmp/caf\xc3\xa9\","
-+        "\"/tmp/line\\nbreak\\\"q\\\\\"],\"x\":12,\"y\":-3}");
++    {
++        const char* uris[] = {
++            "https://example.com/link",
++            "FILE:///tmp/a",
++            "file://otherhost/tmp/b",
++            "ftp://example.com/c",
++            "file:///tmp/bad-name",
++            "file:///tmp/d",
++            nullptr,
++        };
++        const FileDrop drop = collectFileDrop(uris, localOnly);
++        assert(drop.paths.size() == 1 && drop.paths[0] == "/tmp/d");
++        assert(drop.skipped == 3);
++        assert(!drop.truncated && !drop.empty());
++    }
++
++    {
++        const char* links[] = {"https://example.com/", nullptr};
++        assert(collectFileDrop(links, localOnly).empty());
++        assert(collectFileDrop(nullptr, localOnly).empty());
++    }
++
++    {
++        std::vector<std::string> storage;
++        for (std::size_t index = 0; index < kFileDropMaxPaths + 50; ++index) {
++            storage.push_back("file:///tmp/" + std::to_string(index));
++        }
++        std::vector<const char*> uris;
++        for (const std::string& uri : storage) {
++            uris.push_back(uri.c_str());
++        }
++        uris.push_back(nullptr);
++        std::size_t resolved = 0;
++        const FileDrop drop = collectFileDrop(uris.data(), [&](const char* uri) {
++            ++resolved;
++            return localOnly(uri);
++        });
++        assert(drop.paths.size() == kFileDropMaxPaths);
++        assert(drop.truncated);
++        assert(resolved == kFileDropMaxPaths + 1);
++    }
++
++    FileDrop none;
++    assert(serializeFileDropEvent(none, 0, 0) ==
++           "{\"paths\":[],\"skipped\":0,\"truncated\":false,\"x\":0,\"y\":0}");
++    FileDrop drop;
++    drop.paths = {"/tmp/with space & 'quote'.txt", "/tmp/caf\xc3\xa9", "/tmp/line\nbreak\"q\\"};
++    drop.skipped = 2;
++    drop.truncated = true;
++    assert(serializeFileDropEvent(drop, 12, -3) ==
++           "{\"paths\":[\"/tmp/with space & 'quote'.txt\",\"/tmp/caf\xc3\xa9\","
++           "\"/tmp/line\\nbreak\\\"q\\\\\"],\"skipped\":2,\"truncated\":true,\"x\":12,\"y\":-3}");
 +
 +    return 0;
 +}
@@ -365,26 +493,92 @@ index b4f91b4..cb414cd 100644
  	) {
  		const specificName = `${name}-${this.id}`;
 diff --git a/package/src/sdks/main/events/webviewEvents.ts b/package/src/sdks/main/events/webviewEvents.ts
-index dea1401..94a77bc 100644
+index dea1401..22c6ca6 100644
 --- a/package/src/sdks/main/events/webviewEvents.ts
 +++ b/package/src/sdks/main/events/webviewEvents.ts
-@@ -1,6 +1,9 @@
+@@ -1,6 +1,15 @@
  import ElectrobunEvent from "./event";
  
  type DetailData = { detail: string };
 +type FileDropData = {
-+	detail: { paths: string[]; x: number; y: number };
++	detail: {
++		paths: string[];
++		skipped: number;
++		truncated: boolean;
++		x: number;
++		y: number;
++	};
 +};
  type NewWindowOpenData = {
  	detail:
  		| string
-@@ -36,4 +39,6 @@ export default {
+@@ -36,4 +45,6 @@ export default {
  		new ElectrobunEvent<DetailData, {}>("download-completed", data),
  	downloadFailed: (data: DetailData) =>
  		new ElectrobunEvent<DetailData, {}>("download-failed", data),
 +	fileDrop: (data: FileDropData) =>
 +		new ElectrobunEvent<FileDropData, {}>("file-drop", data),
  };
+diff --git a/package/src/sdks/main/proc/eventBridge.test.ts b/package/src/sdks/main/proc/eventBridge.test.ts
+index 2d9d001..32da1a1 100644
+--- a/package/src/sdks/main/proc/eventBridge.test.ts
++++ b/package/src/sdks/main/proc/eventBridge.test.ts
+@@ -1,11 +1,15 @@
+ import { describe, expect, it } from "bun:test";
+ import { parseWebviewEventBridgeMessage } from "./eventBridge";
+ 
+-const eventMessage = (id: number, detail = '{"message":"hello"}') =>
++const eventMessage = (
++	id: number,
++	detail = '{"message":"hello"}',
++	eventName = "host-message",
++) =>
+ 	JSON.stringify({
+ 		id: "webviewEvent",
+ 		type: "message",
+-		payload: { id, eventName: "host-message", detail },
++		payload: { id, eventName, detail },
+ 	});
+ 
+ describe("parseWebviewEventBridgeMessage", () => {
+@@ -29,6 +33,13 @@ describe("parseWebviewEventBridgeMessage", () => {
+ 		).toBeNull();
+ 	});
+ 
++	it("refuses events only the native layer may report", () => {
++		const forged = '{"paths":["/home/user/.bashrc"],"skipped":0,"truncated":false,"x":1,"y":1}';
++		expect(
++			parseWebviewEventBridgeMessage(4, eventMessage(4, forged, "file-drop")),
++		).toBeNull();
++	});
++
+ 	it("keeps hostile detail as inert string data", () => {
+ 		const detail = 'null); globalThis.pwned = "yes"; //';
+ 		expect(parseWebviewEventBridgeMessage(4, eventMessage(4, detail))).toEqual({
+diff --git a/package/src/sdks/main/proc/eventBridge.ts b/package/src/sdks/main/proc/eventBridge.ts
+index 1602c4c..559f078 100644
+--- a/package/src/sdks/main/proc/eventBridge.ts
++++ b/package/src/sdks/main/proc/eventBridge.ts
+@@ -6,6 +6,9 @@ export type WebviewEventBridgeMessage = {
+ 	detail: string;
+ };
+ 
++// Only the native layer may report these; a page must not forge them.
++const NATIVE_ONLY_EVENTS = new Set(["file-drop"]);
++
+ function isJsonRecord(value: unknown): value is JsonRecord {
+ 	return typeof value === "object" && value !== null && !Array.isArray(value);
+ }
+@@ -35,7 +38,8 @@ export function parseWebviewEventBridgeMessage(
+ 	if (
+ 		id !== sourceId ||
+ 		typeof eventName !== "string" ||
+-		typeof detail !== "string"
++		typeof detail !== "string" ||
++		NATIVE_ONLY_EVENTS.has(eventName)
+ 	) {
+ 		return null;
+ 	}
 diff --git a/package/src/sdks/main/proc/native.ts b/package/src/sdks/main/proc/native.ts
 index 79678c9..7655c6c 100644
 --- a/package/src/sdks/main/proc/native.ts

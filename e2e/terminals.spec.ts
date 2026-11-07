@@ -1441,3 +1441,28 @@ test("a native file drop over the terminal types its quoted paths, and one elsew
 	await expect(visibleTerminalScreen(page)).not.toContainText("elsewhere.txt");
 	await expect(visibleTerminalScreen(page)).not.toContainText("relative.txt");
 });
+
+test("a native file drop toasts the files it could not resolve and refuses one with too many files", async ({
+	page,
+}) => {
+	await installNativeFileDropShell(page);
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+	const box = await visibleTerminal(page).boundingBox();
+	if (!box) throw new Error("no terminal box");
+	const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+	expect(await pushNativeFileDrop(page, { paths: ["/tmp/kept.txt"], skipped: 2, ...center })).toBe(
+		true,
+	);
+	await expect(visibleTerminalScreen(page)).toContainText("'/tmp/kept.txt'");
+	await expect(
+		page.getByTestId("toast").filter({ hasText: "Skipped 2 dropped files without a local path" }),
+	).toBeVisible();
+
+	expect(await pushNativeFileDrop(page, { paths: [], tooMany: true, ...center })).toBe(true);
+	await expect(
+		page.getByTestId("toast").filter({ hasText: "Couldn't get the paths of the dropped files" }),
+	).toBeVisible();
+});
