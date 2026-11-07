@@ -1404,9 +1404,9 @@ test("a file drop the shell resolves pastes only when its basenames match the dr
 	await expect(visibleTerminalScreen(page)).not.toContainText("stale.txt");
 });
 
-test("a native file drop over the terminal types its quoted paths, and one elsewhere does nothing", async ({
-	page,
-}) => {
+test("a native file drop over the terminal types its quoted paths, and one elsewhere does nothing", {
+	tag: "@webkit",
+}, async ({ page }) => {
 	await installNativeFileDropShell(page);
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
@@ -1442,9 +1442,9 @@ test("a native file drop over the terminal types its quoted paths, and one elsew
 	await expect(visibleTerminalScreen(page)).not.toContainText("relative.txt");
 });
 
-test("a native file drop toasts the files it could not resolve and refuses one with too many files", async ({
-	page,
-}) => {
+test("a native file drop toasts the files it could not resolve and refuses one with too many files", {
+	tag: "@webkit",
+}, async ({ page }) => {
 	await installNativeFileDropShell(page);
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);

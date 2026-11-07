@@ -801,7 +801,9 @@ test("an open file accepts only file drags, and inserts a file:// URI list's pat
 	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
 });
 
-test("a native file drop on an open file inserts its paths at the drop point", async ({ page }) => {
+test("a native file drop on an open file inserts its paths at the drop point", {
+	tag: "@webkit",
+}, async ({ page }) => {
 	await installNativeFileDropShell(page);
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
