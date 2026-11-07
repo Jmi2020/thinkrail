@@ -98,9 +98,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
   `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` /
   `NativePageZoomRequestSource` / `NativePageZoomSource` / `NativePageZoomBridge`,
-  `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, and `NativeMenuBridge`
-  (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
-  attachments);
+  `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, `NativeMenuBridge`
+  (translated native menu labels), and `NativeDropBridge` (the paths of an OS file drop), the optional
+  shell-local desktop capabilities); `attachments` (§ Chat attachments);
   `QUIT_CONFIRMATION` + **`createQuitConfirmation`** + `QuitConfirmationDependencies` from `quitConfirmation`;
   **`matchFields`** + `parseMatchTerms` + `foldMatchText` + `MATCH_TIER` and the `Match*` types from
   `match` (the one search matcher: fixed tiers exact > prefix > word start/camel hump/acronym > substring >
@@ -199,7 +199,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
   that reports OS-level window focus (true even when DevTools has renderer focus);
   `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
   fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
-  side applied. The
+  side applied; `NativeDropBridge` offers payload-free `readDroppedPaths()`, the absolute paths of the files
+  in the OS drag that just dropped on the page (`[]` when the shell cannot read them). The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -953,7 +954,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   desktop's zoom chords send the same ones. The clipboard bridge's one action `read()` answers what the
   system clipboard holds when the webview hid it from a paste: an image (its MIME type and bytes), the files
   a file manager copied (path, name, size, and an image file's bytes while they fit the read's budget),
-  `oversized` (an image past that budget), `unreadable`, or nothing. A browser
+  `oversized` (an image past that budget), `unreadable`, or nothing. The drop bridge's one action
+  `readDroppedPaths()` takes no argument, so the page never names a path or pasteboard; the shell decides
+  what it can read and the page decides whether the answer belongs to its drop. A browser
   connection has none of these bridges and renders none of their affordances.
 - **quitConfirmation.ts** — the single home of the quit-confirmation gesture shared by the desktop main
   process (macOS Cmd+Q, key state polled through CoreGraphics) and the web shell (Linux Ctrl+Q, key state

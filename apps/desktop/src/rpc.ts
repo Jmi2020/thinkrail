@@ -7,6 +7,7 @@ import type {
 	NativeUpdateState,
 	NativeWindowState,
 } from "@thinkrail/contracts";
+import type { DropProbeDrop } from "./nativeDrop";
 import type {
 	PageZoomAction,
 	PageZoomGesture,
@@ -30,6 +31,7 @@ export type DesktopRpc = {
 			dismissInstallResult: { params: undefined; response: undefined };
 			showNotification: { params: NativeNotificationInput; response: undefined };
 			readClipboard: { params: undefined; response: NativeClipboardContent };
+			readDroppedPaths: { params: undefined; response: string[] };
 		};
 		messages: {
 			routeChanged: { hash: string };
@@ -38,6 +40,7 @@ export type DesktopRpc = {
 			pageZoomRequested: { action: PageZoomAction; source: PageZoomRequestSource };
 			pageZoomGestureRequested: PageZoomGesture;
 			menuLabelsChanged: { labels: Record<string, string> };
+			dropProbed: DropProbeDrop;
 		};
 	};
 	webview: {

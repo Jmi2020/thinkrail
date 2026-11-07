@@ -362,6 +362,47 @@ Either way, each listed regular file comes back with name and size, and an image
 image error chip rather than copy it. The host copies the other files by path at send time
 ([[submodule-server-host]]).
 
+## Native file drops
+
+A file dragged from Finder or Nautilus reaches the stock system webview: Electrobun 2.0.8 overrides no dragging
+method in its `WKWebView` subclass and connects no drag signal on its `WebKitWebView`, so the page sees WebKit's
+own `DataTransfer` policy (read in WebKit `main`, `webkitglib/2.44` and `webkitglib/2.40`). For a drag carrying
+local files,
+`getData("text/uri-list")` keeps only http(s), blob and data URLs
+(`Pasteboard::canExposeURLToDOMWhenPasteboardContainsFiles`), so no WebKit port hands the page a `file://` path.
+Cocoa still exposes `Files` and named `File` objects. WebKitGTK and WPE stopped exposing either for drags in 2.50.3
+(CVE-2025-13947, 303828@main: off Cocoa `allowsFileAccess()` is false until webkit.org/b/271957), leaving only a
+`text/uri-list` type that reads empty.
+
+macOS recovers the paths from the drag pasteboard, which AppKit keeps until the next drag starts. The preload
+exposes the frozen non-enumerable `__THINKRAIL_NATIVE_DROP__` `NativeDropBridge` ([[module-contracts]]) on every
+desktop platform. Its one action, payload-free `readDroppedPaths()`, is gated in the preload (`nativeDrop.ts`): a
+capture-phase `drop` listener arms it once for 2 s after a trusted (`isTrusted`) drop whose types include `Files`.
+Page script therefore cannot read another app's last drag at will or spend one drop twice; an unarmed call resolves
+`[]` without an RPC. The `readDroppedPaths` request (`dragPasteboard.ts`) runs one fixed, argv-only
+`/usr/bin/osascript -l JavaScript` script — `NSPasteboard pasteboardWithName:NSPasteboardNameDrag`, then
+`readObjectsForClasses:@[NSURL]` with `NSPasteboardURLReadingFileURLsOnlyKey` — under the bounds of the clipboard
+reader proposed in upstream PR #1001: 3 s (then SIGKILL), 1 MiB of output, 256 entries. Only the exit status counts,
+never stderr. The output must be a JSON array of absolute POSIX paths without control characters, else the read fails
+with a coded `DragPasteboardError` (`DRAG_PASTEBOARD_TIMEOUT`, `_OUTPUT_LIMIT`, `_COMMAND_FAILED`,
+`_INVALID_RESPONSE`, `_FILE_LIMIT`); main reports it under the `drop` scope and answers `[]`. Linux and Windows
+answer `[]` without spawning: Wayland hands drag data only to the drop target's own client and X11 has no
+post-drop store this shell can read, so a Nautilus drop needs a native drop hook in Electrobun's GTK wrapper
+(`drag-data-received` on the `WebKitWebView`), an upstream change this shell does not carry. The shell never
+matches, opens or reads the files; the web decides whether the paths belong to the drop it saw
+([[submodule-web-panels]]).
+
+**Drop probe.** `THINKRAIL_DESKTOP_DROP_PROBE_FILE` (ignored by the neutral e2e host) is the manual spike seam: main
+injects `__THINKRAIL_DROP_PROBE__` into the preload, which then also accepts every drag carrying `Files` or
+`text/uri-list` (capture-phase `dragover` `preventDefault`, so the drop fires) and sends each drop's `types`,
+`getData("text/uri-list")`, `getData("text/plain")`, `files[].name` and the target's nearest `data-testid` as a
+one-way `dropProbed` message. Main bounds each record (16 Ki characters per string, 256 names) and rewrites the probe
+file as `{ drops, reads }`, the last 20 of each, where a read records the pasteboard's paths or the error code. The
+probe holds names and paths, never file contents, and writes only where the variable points.
+
+Removal gate: once Electrobun hands native drop paths to the webview (a dragging-destination override on
+`WKWebView`, a GTK drop signal), the drag-pasteboard read, its gate and the probe go.
+
 ## Native window chrome
 
 The web topbar ([[submodule-web-shell]]) is the window's title bar wherever the framework lets native

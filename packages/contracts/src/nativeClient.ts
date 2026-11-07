@@ -143,3 +143,8 @@ export interface NativeClipboardBridge {
 export interface NativeMenuBridge {
 	setLabels(labels: Readonly<Record<string, string>>): void;
 }
+
+/** Absolute paths of the files in the OS drag that just dropped on the page; `[]` when unreadable. */
+export interface NativeDropBridge {
+	readDroppedPaths(): Promise<string[]>;
+}

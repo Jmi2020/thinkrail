@@ -26,10 +26,12 @@ import {
 } from "./applicationMenu";
 import { attributionClaimOnFirstReadiness } from "./attributionReadiness";
 import { deliverDeepLinkWhenReady } from "./deepLinkBootstrap";
+import { DragPasteboardError, readDragPasteboardPaths } from "./dragPasteboard";
 import { desktopError, setDesktopErrorReporter } from "./errorReporting";
 import { installExternalNavigation, windowNavigationRules } from "./externalNavigation";
 import { createKeyStateReader } from "./keyState";
 import { readNativeClipboard } from "./nativeClipboard";
+import { createDropProbeLog, injectDropProbe } from "./nativeDrop";
 import {
 	type DesktopDialogLabels,
 	readDialogLabels,
@@ -319,6 +321,10 @@ async function start(): Promise<void> {
 	const pageZoomProbePath = neutral
 		? undefined
 		: process.env.THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE;
+	const dropProbePath = neutral ? undefined : process.env.THINKRAIL_DESKTOP_DROP_PROBE_FILE;
+	const dropProbe = dropProbePath
+		? createDropProbeLog((document) => writeReady(dropProbePath, document))
+		: null;
 	let mainWindow: BrowserWindow;
 	const commitPageZoom = (zoom: number, source: PageZoomSource) => {
 		pageZoom.write(zoom);
@@ -371,6 +377,19 @@ async function start(): Promise<void> {
 					await updateController.dismissInstallResult();
 					return undefined;
 				},
+				readDroppedPaths: async () => {
+					try {
+						const paths = await readDragPasteboardPaths();
+						dropProbe?.recordRead({ paths });
+						return paths;
+					} catch (error) {
+						desktopError("drop", "could not read the drag pasteboard", error);
+						dropProbe?.recordRead({
+							error: error instanceof DragPasteboardError ? error.code : "UNKNOWN",
+						});
+						return [];
+					}
+				},
 				showNotification: (input): undefined => {
 					Utils.showNotification(nativeNotificationOptions(input));
 				},
@@ -386,6 +405,7 @@ async function start(): Promise<void> {
 					applyPageZoom(nextPageZoom(mainWindow.getPageZoom(), action), source);
 				},
 				pageZoomGestureRequested: handlePageZoomGesture,
+				dropProbed: (payload) => dropProbe?.recordDrop(payload),
 				menuLabelsChanged: ({ labels }) => {
 					const menuLabels = readMenuLabels(labels);
 					dialogLabels = readDialogLabels(labels);
@@ -421,13 +441,15 @@ async function start(): Promise<void> {
 	const preloadSource = neutral
 		? null
 		: await Bun.file(join(PATHS.VIEWS_FOLDER, "preload", "index.js")).text();
-	const preload =
+	const seededPreload =
 		preloadSource === null
 			? null
 			: injectInitialWindowChrome(
 					injectInitialDesktopPreferences(preloadSource, initialPreferences),
 					windowChromePreloadSeed(windowChrome),
 				);
+	const preload =
+		seededPreload !== null && dropProbe ? injectDropProbe(seededPreload) : seededPreload;
 	mainWindow = createWindowWithWebviewFocus(
 		(options) => new BrowserWindow(options),
 		{

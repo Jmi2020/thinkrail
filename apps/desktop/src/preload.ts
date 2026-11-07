@@ -17,6 +17,12 @@ import {
 } from "./clipboardBridge";
 import { installExternalOpenRouting } from "./externalNavigation";
 import {
+	createNativeDropBridge,
+	DROP_PROBE_GLOBAL,
+	installDropProbe,
+	NATIVE_DROP_GLOBAL,
+} from "./nativeDrop";
+import {
 	createPageZoomBridge,
 	createPageZoomWheel,
 	handlePageZoomShortcut,
@@ -185,6 +191,15 @@ if (needsNativeClipboard(navigator.platform)) {
 		configurable: false,
 		enumerable: false,
 	});
+}
+Object.defineProperty(globals, NATIVE_DROP_GLOBAL, {
+	value: createNativeDropBridge(window, () => rpc.request.readDroppedPaths()),
+	writable: false,
+	configurable: false,
+	enumerable: false,
+});
+if (takePreloadGlobal(DROP_PROBE_GLOBAL) === true) {
+	installDropProbe(window, (drop) => electroview.rpc?.send.dropProbed(drop));
 }
 const menuBridge: NativeMenuBridge = Object.freeze({
 	setLabels: (labels: Readonly<Record<string, string>>) => {
