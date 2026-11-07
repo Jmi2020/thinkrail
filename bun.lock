@@ -71,6 +71,7 @@
         "@thinkrail/ext-hint-mode": "workspace:*",
         "@thinkrail/ext-next-steps": "workspace:*",
         "@thinkrail/ext-outputs": "workspace:*",
+        "@thinkrail/ext-plan-mode": "workspace:*",
         "@thinkrail/ext-session-insights": "workspace:*",
         "@thinkrail/ext-visualize": "workspace:*",
         "@thinkrail/extension-api": "workspace:*",
@@ -404,6 +405,7 @@
         "@thinkrail/ext-ask-user-question": "workspace:*",
         "@thinkrail/ext-next-steps": "workspace:*",
         "@thinkrail/ext-outputs": "workspace:*",
+        "@thinkrail/ext-plan-mode": "workspace:*",
         "@thinkrail/ext-session-insights": "workspace:*",
         "@thinkrail/ext-visualize": "workspace:*",
         "@thinkrail/ext-web-access": "workspace:*",
@@ -629,6 +631,27 @@
         "@earendil-works/pi-coding-agent": "catalog:",
         "@types/bun": "catalog:",
         "@types/react": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "thinkrail-extensions/plan-mode": {
+      "name": "@thinkrail/ext-plan-mode",
+      "version": "0.0.0",
+      "dependencies": {
+        "@remixicon/react": "catalog:",
+        "@thinkrail/extension-api": "workspace:*",
+        "@thinkrail/locales": "workspace:*",
+        "@thinkrail/resource-renderers": "workspace:*",
+        "@thinkrail/ui": "workspace:*",
+        "react": "catalog:",
+        "typebox": "catalog:",
+      },
+      "devDependencies": {
+        "@earendil-works/pi-coding-agent": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react-dom": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -1421,6 +1444,8 @@
     "@thinkrail/ext-next-steps": ["@thinkrail/ext-next-steps@workspace:thinkrail-extensions/next-steps"],
 
     "@thinkrail/ext-outputs": ["@thinkrail/ext-outputs@workspace:thinkrail-extensions/outputs"],
+
+    "@thinkrail/ext-plan-mode": ["@thinkrail/ext-plan-mode@workspace:thinkrail-extensions/plan-mode"],
 
     "@thinkrail/ext-session-insights": ["@thinkrail/ext-session-insights@workspace:thinkrail-extensions/session-insights"],
 
