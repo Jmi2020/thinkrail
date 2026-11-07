@@ -58,15 +58,24 @@ card are the plan-mode extension ([[module-ext-plan-mode]]).
     remain, and **every stage** must pass. Checks run on the parsed argv, so quoting or escaping an option
     (`sort '--output=x'`, `\rm`) changes nothing.
   - **Commands** are matched by exact first word — no paths, no `VAR=x cmd` assignments, no unknown names.
-    Free readers (any arguments, globs allowed): `cat head tail grep ls pwd echo printf wc diff stat du df
-    which printenv uname whoami jq`; `env` only bare.
+    Free readers (any arguments, globs allowed): `cat head tail grep ls pwd echo wc diff stat du df which
+    printenv uname whoami jq` — external programs plus `echo`/`pwd`, none of which evaluates a variable
+    name, an arithmetic expression or an array subscript. Bash evaluates `$(…)` inside a subscript
+    (`printf -v 'a[$(cmd)]'` and `test -v` run it on bash 4+), so every such builtin stays off the list:
+    `printf`, `test`/`[`/`[[`, `read`, `let`, `declare`/`typeset`/`local`/`export`, `mapfile`/`readarray`,
+    `wait`, `getopts`, `eval`, `source`/`.`, `command`, `builtin`, `exec`, `type`, `set`/`shopt`/`unset`,
+    and the wrappers `env`, `xargs`, `time`, `nice`, `nohup`, `timeout`, `sudo`.
   - **Explicit safe flags** for every command whose options can write or execute: a flag that is not on its
     list is denied, long options must match exactly (no abbreviations), short clusters are read letter by
-    letter, unquoted globs are denied, and **`--` never ends the checks** — every word after it is still
+    letter, a short flag that takes a value must stand alone or **end** its cluster and takes the next word
+    (an attached value — `-L2`, `-t,`, `-U3` — is refused, since tree, unlike getopt, keeps parsing the
+    cluster after a value letter: `-Lo 2 OUT` would write `OUT`), unquoted globs are denied, and **`--`
+    never ends the checks** — every word after it is still
     checked, so an option smuggled behind `--` (or used as another option's value, `sort -T -- -o`) is
     refused. A value an option consumes may not start with `-`.
     - `rg`: `-n -N -i -S -s -w -x -F -l -c -v -o -U -u -H`, `-e -g -t -T -A -B -C -m -d` with a value, and
-      their long forms plus `--hidden --no-ignore --files --heading --no-heading --follow --color`. No
+      their long forms plus `--hidden --no-ignore --files --heading --no-heading --follow`, and `--color`
+      with a value. No
       `--pre`, `--pre-glob`, `-z`/`--search-zip`, `-f`, `--hostname-bin`.
     - `sort`: `-n -r -u -f -h -V`, `-k`/`-t` with a value (and their long forms). No `-o`, `-T`,
       `--compress-program`, `--files0-from`.
@@ -81,7 +90,7 @@ card are the plan-mode extension ([[module-ext-plan-mode]]).
       `ls-files` and `rev-parse` each with their own short flag list (formats, stats, `--cached`, line
       ranges, `-e` patterns …; never `--output`, `--ext-diff`, `--textconv`, `-O`/`--open-files-in-pager`);
       `branch` only in its listing forms; `remote` only bare, `-v` or `get-url <name>`; `config` only
-      `--get`/`--get-all`/`--list`. Every other subcommand is denied.
+      `--get`/`--get-all`/`--list`/`-l`. Every other subcommand is denied.
   - **Not allowlisted:** every runtime, interpreter and package manager (`node`, `python`, `python3`, `bun`,
     `deno`, `ruby`, `perl`, `npm`, `npx`, `yarn`, `pnpm`, `pip`, `cargo`, `go`, `make`, …) — they execute
     repo-configured or piped code (`python3 -v` runs stdin); `sed`, `awk`, `curl`, `wget`, `less`/`more`,

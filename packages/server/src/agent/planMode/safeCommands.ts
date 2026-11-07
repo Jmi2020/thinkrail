@@ -114,8 +114,8 @@ function flagsAllowed(args: readonly Word[], spec: FlagSpec): boolean {
 		for (let j = 0; j < flags.length; j++) {
 			const flag = flags[j] ?? "";
 			if (spec.shortValue?.includes(flag)) {
-				if (j === flags.length - 1 && !takeValue(++i)) return false;
-				break;
+				if (j !== flags.length - 1 || !takeValue(++i)) return false;
+				continue;
 			}
 			if (!spec.short?.includes(flag)) return false;
 		}
@@ -361,7 +361,6 @@ const RULES: Readonly<Record<string, Check>> = {
 	ls: any,
 	pwd: any,
 	echo: any,
-	printf: any,
 	wc: any,
 	diff: any,
 	stat: any,
@@ -372,7 +371,6 @@ const RULES: Readonly<Record<string, Check>> = {
 	uname: any,
 	whoami: any,
 	jq: any,
-	env: (args) => args.length === 0,
 	uniq: flags(UNIQ),
 	sort: flags(SORT),
 	tree: flags(TREE),
