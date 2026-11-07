@@ -1,4 +1,4 @@
-From 42183a01a0a58b2420078162878b6d4f275a0509 Mon Sep 17 00:00:00 2001
+From a0f77a27fd48e079155a8f9bbdfa13ab8e9a09eb Mon Sep 17 00:00:00 2001
 From: Jmi2020 <astorga216@gmail.com>
 Date: Fri, 6 Nov 2026 19:48:30 -0800
 Subject: [PATCH] Report native file drops from the Linux system webview
@@ -32,10 +32,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  package/src/sdks/main/events/webviewEvents.ts |  4 +
  package/src/sdks/main/proc/fileDrop.test.ts   | 35 +++++++
  package/src/sdks/main/proc/fileDrop.ts        | 38 ++++++++
- package/src/sdks/main/proc/native.ts          | 25 +++++
+ package/src/sdks/main/proc/native.ts          | 34 +++++++
  package/src/shared/file-drop-channel.test.ts  | 54 +++++++++++
  .../src/shared/native-symbol-contract.test.ts | 23 ++++-
- 14 files changed, 541 insertions(+), 6 deletions(-)
+ 14 files changed, 550 insertions(+), 6 deletions(-)
  create mode 100644 package/scripts/test-file-drop-native.js
  create mode 100644 package/src/native/shared/file_drop.h
  create mode 100644 package/src/native/shared/file_drop_test.cpp
@@ -639,7 +639,7 @@ index 0000000..652f44d
 +	return { paths, skipped, truncated, x, y };
 +}
 diff --git a/package/src/sdks/main/proc/native.ts b/package/src/sdks/main/proc/native.ts
-index 79678c9..96d57ca 100644
+index 79678c9..afd1a2c 100644
 --- a/package/src/sdks/main/proc/native.ts
 +++ b/package/src/sdks/main/proc/native.ts
 @@ -28,6 +28,7 @@ import {
@@ -665,13 +665,36 @@ index 79678c9..96d57ca 100644
  
  			loadURLInWebView: {
  				args: [FFIType.ptr, FFIType.cstring],
-@@ -3113,6 +3122,22 @@ if (native) {
+@@ -1329,6 +1338,10 @@ type WindowsNativeWrapperSymbols = {
+ 	setWindowTextHandler: (handler: Pointer | null) => void;
+ };
+ 
++type LinuxNativeWrapperSymbols = {
++	setWebviewFileDropHandler: (handler: Pointer | null) => void;
++};
++
+ // Conditional descriptor spreads become optional zero-argument functions in
+ // Bun's mapped FFI types. Restore the callable shape while keeping absence
+ // explicit on platforms that do not register these symbols.
+@@ -1340,6 +1353,10 @@ function getWindowsNativeWrapperSymbols(): Partial<WindowsNativeWrapperSymbols>
+ 	return native_.symbols as unknown as Partial<WindowsNativeWrapperSymbols>;
+ }
+ 
++function getLinuxNativeWrapperSymbols(): Partial<LinuxNativeWrapperSymbols> {
++	return native_.symbols as unknown as Partial<LinuxNativeWrapperSymbols>;
++}
++
+ core?.symbols.setRuntimeCallbacksAsync(true);
+ 
+ type QueuedHostMessageBatchEntry = {
+@@ -3113,6 +3130,23 @@ if (native) {
  		{ args: [FFIType.ptr], returns: "void", threadsafe: true },
  	);
  	core_.symbols.setGlobalShortcutCallback(globalShortcutCallback);
 +
 +	// Native-only: page bridges feed webviewEventHandler, so file drops never use it.
-+	if (process.platform === "linux") {
++	const setFileDropHandler = getLinuxNativeWrapperSymbols().setWebviewFileDropHandler;
++	if (process.platform === "linux" && typeof setFileDropHandler === "function") {
 +		const webviewFileDropCallback = new JSCallback(
 +			(id, detailPtr) => {
 +				const detail = parseFileDropDetail(ffiCStringToString(detailPtr));
@@ -683,14 +706,14 @@ index 79678c9..96d57ca 100644
 +			},
 +			{ args: [FFIType.u32, FFIType.cstring], returns: "void", threadsafe: true },
 +		);
-+		native_.symbols.setWebviewFileDropHandler(webviewFileDropCallback);
++		setFileDropHandler(webviewFileDropCallback.ptr);
 +	}
  }
  
  // Keep this callback rooted for the process lifetime. Core owns its payload
 diff --git a/package/src/shared/file-drop-channel.test.ts b/package/src/shared/file-drop-channel.test.ts
 new file mode 100644
-index 0000000..eef3f13
+index 0000000..4cd4565
 --- /dev/null
 +++ b/package/src/shared/file-drop-channel.test.ts
 @@ -0,0 +1,54 @@
@@ -731,7 +754,7 @@ index 0000000..eef3f13
 +		const callback = section(
 +			nativeTs,
 +			"const webviewFileDropCallback = new JSCallback(",
-+			"native_.symbols.setWebviewFileDropHandler(webviewFileDropCallback);",
++			"setFileDropHandler(webviewFileDropCallback.ptr);",
 +		);
 +		expect(callback).toContain("events.webview.fileDrop(");
 +		expect(nativeTs.split("events.webview.fileDrop(")).toHaveLength(2);

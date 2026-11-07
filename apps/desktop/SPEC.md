@@ -453,7 +453,8 @@ GTK 3, Ayatana AppIndicator and PipeWire development packages:
 2. Run `native-patches/build-linux-devkit.sh <work-dir>` (x64 or arm64). It:
    - checks out Electrobun `v2.0.8` at its tag commit and applies the patch;
    - fetches the CEF and electrobun-dawn headers that `package/build.ts` vendors, each checked against a digest
-     pinned in the script (CEF's published SHA-1, the electrobun-dawn SHA-256), since the headers are compiled in;
+     pinned in the script (CEF's published SHA-1, the electrobun-dawn SHA-256), since the headers are compiled in.
+     The extracted headers are cached in a directory named by that digest, so only verified headers are reused;
    - compiles `libNativeWrapper.so` with `build.ts`'s units, flags and link line, and runs the patch's native test;
    - writes a copy of the release devkit that holds the patched library and the patched SDK files.
 
@@ -463,8 +464,10 @@ GTK 3, Ayatana AppIndicator and PipeWire development packages:
 3. Build with `HUTCH_ELECTROBUN_DEVKIT_ROOT=<printed dir> bun run desktop:build`. That variable is Hutch's local
    devkit override, and Hutch re-projects `.hutch/devkit` from it.
 
-Only the GTK-only wrapper is rebuilt (`bundleCEF: false`). macOS and Windows builds are unchanged, and a Linux build
-without the override never emits `file-drop`, so its Nautilus drops do nothing.
+Only the GTK-only wrapper is rebuilt, so the devkit supports only `bundleCEF: false`. It keeps the release
+`libNativeWrapper_cef.so`, which lacks `setWebviewFileDropHandler`, and the patched SDK's Linux `dlopen` table
+requires that export, so a CEF build against this devkit would fail to load the wrapper. macOS and Windows builds are
+unchanged, and a Linux build without the override never emits `file-drop`, so its Nautilus drops do nothing.
 
 **Drop probe.** `THINKRAIL_DESKTOP_DROP_PROBE_FILE` (ignored by the neutral e2e host) is the manual spike seam: main
 injects `__THINKRAIL_DROP_PROBE__` into the preload. The preload then also accepts every drag carrying `Files` or

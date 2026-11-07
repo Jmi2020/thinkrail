@@ -47,7 +47,7 @@ git -C "$src" reset --quiet --hard
 git -C "$src" clean -fdq
 git -C "$src" apply --index "$patch"
 
-cef_dir="$vendors/cef-$cef_version-$cef_arch"
+cef_dir="$vendors/cef-$cef_sha1"
 if [ ! -d "$cef_dir/include" ]; then
 	cef_url="https://cef-builds.spotifycdn.com/cef_binary_${cef_version//+/%2B}_${cef_arch}_minimal.tar.bz2"
 	curl -fsSL --retry 3 -o "$vendors/cef.tar.bz2" "$cef_url"
@@ -58,7 +58,7 @@ if [ ! -d "$cef_dir/include" ]; then
 	rm "$vendors/cef.tar.bz2"
 fi
 
-dawn_dir="$vendors/electrobun-dawn-$dawn_version-linux-$arch"
+dawn_dir="$vendors/electrobun-dawn-$dawn_sha256"
 if [ ! -d "$dawn_dir/include" ]; then
 	dawn_url="https://electrobun-artifacts.blackboard.sh/electrobun-dawn/releases/$dawn_version/electrobun-dawn-linux-$arch.tar.gz"
 	curl -fsSL --retry 3 -o "$vendors/dawn.tar.gz" "$dawn_url"

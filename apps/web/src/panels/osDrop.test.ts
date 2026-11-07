@@ -11,6 +11,7 @@ import {
 	hasOsFileDrag,
 	matchesDroppedNames,
 	nativeDropPaths,
+	nativeFileDropNotice,
 	type OsDrop,
 	readNativeDropBridge,
 	readNativeFileDrop,
@@ -409,6 +410,22 @@ describe("subscribeNativeFileDrops", () => {
 				ignore,
 			)(),
 		).not.toThrow();
+	});
+});
+
+describe("nativeFileDropNotice", () => {
+	it("refuses an oversized drop without also counting its skipped files", () => {
+		expect(nativeFileDropNotice(pushed([], { tooMany: true, skipped: 3 }))).toEqual({
+			kind: "unavailable",
+		});
+	});
+
+	it("counts skipped files otherwise, and stays quiet for a clean drop", () => {
+		expect(nativeFileDropNotice(pushed(["/a"], { skipped: 2 }))).toEqual({
+			kind: "unresolved",
+			count: 2,
+		});
+		expect(nativeFileDropNotice(pushed(["/a"]))).toBeNull();
 	});
 });
 

@@ -162,6 +162,13 @@ export function dispatchNativeFileDrop(
 	return event.defaultPrevented;
 }
 
+export type NativeFileDropNotice = { kind: "unavailable" } | { kind: "unresolved"; count: number };
+
+export function nativeFileDropNotice(drop: NativeFileDrop): NativeFileDropNotice | null {
+	if (drop.tooMany) return { kind: "unavailable" };
+	return drop.skipped > 0 ? { kind: "unresolved", count: drop.skipped } : null;
+}
+
 export function subscribeNativeFileDrops(
 	bridge: NativeDropBridge | null,
 	platform: () => HostPlatform | null,

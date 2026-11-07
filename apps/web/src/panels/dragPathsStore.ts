@@ -2,7 +2,12 @@ import type { NativeFileDrop } from "@thinkrail/contracts";
 import { i18n } from "@thinkrail/locales/react";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { type PathDragContext, type ResolvedPathDrag, readPathDrag } from "./dragPaths";
-import { readNativeDropBridge, readOsDrop, resolveOsDropPaths } from "./osDrop";
+import {
+	nativeFileDropNotice,
+	readNativeDropBridge,
+	readOsDrop,
+	resolveOsDropPaths,
+} from "./osDrop";
 
 export function pathDragContext(): PathDragContext {
 	const state = useAppStore.getState();
@@ -21,9 +26,10 @@ export function notifyRefusedPaths(refused: number): void {
 }
 
 export function notifyNativeFileDrop(drop: NativeFileDrop): void {
-	if (drop.tooMany) toast.error(i18n.t("panels.dragPaths.unavailable"));
-	if (drop.skipped > 0) {
-		toast.error(i18n.t("panels.dragPaths.unresolved", { count: drop.skipped }));
+	const notice = nativeFileDropNotice(drop);
+	if (notice?.kind === "unavailable") toast.error(i18n.t("panels.dragPaths.unavailable"));
+	if (notice?.kind === "unresolved") {
+		toast.error(i18n.t("panels.dragPaths.unresolved", { count: notice.count }));
 	}
 }
 

@@ -3774,8 +3774,8 @@ menu has closed, because a closing menu returns focus to its row; disabled
   drop whose URI list holds only non-`file:` URLs (an image or link dragged inside the page also carries `Files`)
   is web content, not an OS file drop: it asks no shell and shows no toast. Paths then go through `terminalPathsText` / `editorPathsText`, so
   `isSafeDropPath` and the refused-count toast apply unchanged. A drop that resolves no path (a browser or CLI
-  host without the bridge, a Linux desktop, a stale pasteboard) toasts "Couldn't get the paths of the dropped
-  files" and inserts nothing. The terminal pastes when the read settles and only while the pty is live; the
+  host without the bridge, a stale pasteboard) toasts "Couldn't get the paths of the dropped files" and inserts
+  nothing. A Linux desktop never resolves a DOM file drop; see the next item. The terminal pastes when the read settles and only while the pty is live; the
   editor's `drop.text` returns a promise for an OS drop and inserts at the drop-time position (see
   [[module-resource-renderers]]). Nautilus on a current WebKitGTK offers no `Files` type, so none of the above
   applies to its drops.
@@ -3791,12 +3791,18 @@ menu has closed, because a closing menu returns focus to its row; disabled
     text, at that client point;
   - anywhere else nothing happens and no toast shows.
 
-  Only for a drop a view claimed, `notifyNativeFileDrop` toasts "Couldn't get the paths of the dropped files" when
-  it held more than `MAX_DROPPED_PATHS` files (it carries no paths then, so nothing is inserted), and "Skipped N
-  dropped files without a local path" for the files the shell could not resolve (another host, a name that is not
-  UTF-8). On a Linux host whose bridge pushes drops, `resolveOsDropPaths` answers `null` for every DOM file drop
-  without asking the shell, so a WebKitGTK older than 2.50.3, which still shows `Files` to the page, shows no
-  failure toast next to the native paste.
+  Only for a drop a view claimed, `notifyNativeFileDrop` toasts (`nativeFileDropNotice` picks at most one):
+  - "Couldn't get the paths of the dropped files" when it held more than `MAX_DROPPED_PATHS` files. It carries no
+    paths then, so nothing is inserted, and its skipped count is not shown, since the shell stopped counting.
+  - Otherwise, "Skipped N dropped files without a local path" for the files the shell could not resolve (another
+    host, a name that is not UTF-8).
+
+  On a Linux host, `resolveOsDropPaths` answers `null` for every DOM file drop without asking the shell. The check
+  is that the bridge has `subscribeFileDrops`, which every desktop preload offers, patched or not:
+  - A patched build gets the paths from the native push instead.
+  - A stock build, whose Electrobun never emits `file-drop`, drops silently. That is deliberate: it cannot resolve
+    the paths, and a toast here would sit next to a patched build's native paste on a WebKitGTK older than 2.50.3,
+    which still shows `Files` to the page.
 
   `isSafeDropPath` and the refused-count toast apply as for every other drop. The page's own DOM `drop` for the
   same gesture carries only an empty `text/uri-list`, so the handlers above leave it to its defaults.
