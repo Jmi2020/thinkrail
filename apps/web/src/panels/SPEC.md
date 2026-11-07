@@ -3760,6 +3760,22 @@ menu has closed, because a closing menu returns focus to its row; disabled
   comes from `editorPathsText(absPaths, workspaceRoot, platform)`: workspace-relative inside the target
   workspace's root, absolute otherwise (another workspace, or an OS file). A read-only view has no
   `editing`, so it takes no drop. Both helpers take absolute paths, so OS file drops reuse them.
+- **Dropping files from the OS file manager.** The terminal and the editable Monaco view also accept a drag
+  whose types include `Files`, and nothing else beyond the tree's nonce drag, so text and URL drags keep their
+  defaults. `osDrop.ts` snapshots the drop synchronously (`getData` and `files` read empty once the event
+  returns), then resolves absolute paths: (1) the `file://` entries of `text/uri-list` (RFC 2483 lines, `#`
+  comments skipped; empty or `localhost` host, no query or fragment, percent-decoded; on a `win32` host
+  `/C:/x` becomes `C:\x`), which no WebKit port provides ([[module-desktop]]) but another browser host may;
+  otherwise (2) `NativeDropBridge.readDroppedPaths()` when the shell offers it, accepted only as an array of at
+  most 256 absolute paths whose NFC-normalized basenames equal the drop's `files[].name` as a multiset — the
+  drag pasteboard outlives its drag, so any mismatch means the answer belongs to another drag. More than 256
+  URI paths resolve nothing. Paths then go through `terminalPathsText` / `editorPathsText`, so
+  `isSafeDropPath` and the refused-count toast apply unchanged. A drop that resolves no path (a browser or CLI
+  host without the bridge, a Linux desktop, a stale pasteboard) toasts "Couldn't get the paths of the dropped
+  files" and inserts nothing. The terminal pastes when the read settles and only while the pty is live; the
+  editor's `drop.text` returns a promise for an OS drop and inserts at the drop-time position (see
+  [[module-resource-renderers]]). Nautilus on a current WebKitGTK offers no `Files` type, so its drops are
+  not accepted at all until the desktop shell gains a native drop hook.
 - Heavy deps (Monaco / xterm) load via `React.lazy(() => import())` to stay out of the eager bundle.
   A lazy chunk that fails to load (or a render throw) is contained by the `components/ErrorBoundary` the
   **shell** wraps each region in (see `shell/SPEC.md`), so a single panel degrades instead of blanking the

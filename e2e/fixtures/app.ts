@@ -518,6 +518,29 @@ export function visibleTerminalScreen(page: Page): Locator {
 	return visibleTerminal(page).locator(".xterm-rows");
 }
 
+/** Dispatches the `drop` an OS file manager would deliver: `Files` plus an optional `text/uri-list`. */
+export async function dropOsFiles(
+	target: Locator,
+	drop: { names: string[]; uriList?: string; point?: { x: number; y: number } },
+): Promise<void> {
+	await target.evaluate((element, { names, uriList, point }) => {
+		const transfer = new DataTransfer();
+		if (uriList !== undefined) transfer.setData("text/uri-list", uriList);
+		for (const name of names) transfer.items.add(new File(["x"], name));
+		const rect = element.getBoundingClientRect();
+		const at = point ?? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+		element.dispatchEvent(
+			new DragEvent("drop", {
+				bubbles: true,
+				cancelable: true,
+				dataTransfer: transfer,
+				clientX: at.x,
+				clientY: at.y,
+			}),
+		);
+	}, drop);
+}
+
 export function pseudoBackgroundColor(element: Locator, pseudo: string): Promise<string> {
 	return element.evaluate(
 		(node, pseudoElement) => getComputedStyle(node, pseudoElement).backgroundColor,

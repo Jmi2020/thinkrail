@@ -21,7 +21,8 @@ import { copyText, cssColorToHex, hasPlatformModifier, platformFamily } from "@/
 import { SettingsSection, toast, useAppStore } from "../store";
 import { errorText, getTransport, wsErrorCode } from "../transport";
 import { hasPathDrag, terminalPathsText } from "./dragPaths";
-import { notifyRefusedPaths, readTreeDrag } from "./dragPathsStore";
+import { notifyRefusedPaths, readOsDropPaths, readTreeDrag } from "./dragPathsStore";
+import { hasOsFileDrag } from "./osDrop";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
 import { createTerminalCopyOnSelect } from "./terminalCopyOnSelect";
@@ -503,15 +504,21 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		const root = rootRef.current;
 		if (!root) return;
 		const onDragOver = (event: DragEvent) => {
-			if (!event.dataTransfer || !hasPathDrag(event.dataTransfer.types)) return;
+			const transfer = event.dataTransfer;
+			if (!transfer || (!hasPathDrag(transfer.types) && !hasOsFileDrag(transfer.types))) return;
 			event.preventDefault();
-			event.dataTransfer.dropEffect = "copy";
+			transfer.dropEffect = "copy";
 		};
 		const onDrop = (event: DragEvent) => {
-			const items = event.dataTransfer ? readTreeDrag(event.dataTransfer) : [];
-			if (items.length === 0) return;
-			event.preventDefault();
-			pastePaths(items.map((item) => item.absPath));
+			if (!event.dataTransfer) return;
+			const items = readTreeDrag(event.dataTransfer);
+			if (items.length > 0) {
+				event.preventDefault();
+				pastePaths(items.map((item) => item.absPath));
+			} else if (hasOsFileDrag(event.dataTransfer.types)) {
+				event.preventDefault();
+				void readOsDropPaths(event.dataTransfer).then((paths) => pastePaths(paths));
+			}
 		};
 		root.addEventListener("dragover", onDragOver);
 		root.addEventListener("drop", onDrop);

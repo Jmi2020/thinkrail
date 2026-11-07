@@ -6,6 +6,7 @@ import {
 	activeWorktreeRow,
 	closeSettings,
 	createWorkspaceViaDialog,
+	dropOsFiles,
 	openFixtureProject,
 	openSettingsSection,
 	openTerminal,
@@ -1349,4 +1350,43 @@ test("dropping a Files-tree row on the terminal types its quoted absolute path",
 		`'${workspace.worktreePath}/it'\\''s here.txt'`,
 	);
 	await expect(visibleTerminal(page).locator(".xterm-helper-textarea")).toBeFocused();
+});
+
+test("dropping OS files with a file:// URI list types their quoted paths", async ({ page }) => {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+
+	await dropOsFiles(visibleTerminal(page), {
+		names: ["it's.txt", "b.md"],
+		uriList: "file:///tmp/thinkrail%20drop/it%27s.txt\r\nhttps://example.com/x\r\nfile:///tmp/b.md",
+	});
+
+	await expect(visibleTerminalScreen(page)).toContainText(
+		"'/tmp/thinkrail drop/it'\\''s.txt' '/tmp/b.md'",
+	);
+	await expect(visibleTerminal(page).locator(".xterm-helper-textarea")).toBeFocused();
+});
+
+test("a file drop the shell resolves pastes only when its basenames match the dropped files", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		const answers = [["/tmp/from shell/a b.txt"], ["/tmp/from shell/stale.txt"]];
+		Object.defineProperty(globalThis, "__THINKRAIL_NATIVE_DROP__", {
+			value: Object.freeze({ readDroppedPaths: async () => answers.shift() ?? [] }),
+		});
+	});
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+
+	await dropOsFiles(visibleTerminal(page), { names: ["a b.txt"] });
+	await expect(visibleTerminalScreen(page)).toContainText("'/tmp/from shell/a b.txt'");
+
+	await dropOsFiles(visibleTerminal(page), { names: ["fresh.txt"] });
+	await expect(
+		page.getByTestId("toast").filter({ hasText: "Couldn't get the paths of the dropped files" }),
+	).toBeVisible();
+	await expect(visibleTerminalScreen(page)).not.toContainText("stale.txt");
 });

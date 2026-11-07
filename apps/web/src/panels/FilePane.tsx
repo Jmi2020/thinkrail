@@ -24,10 +24,16 @@ import type { FileTab } from "../store";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { getTransport, supportsFileWrite } from "../transport";
 import { editorPathsText, hasPathDrag } from "./dragPaths";
-import { notifyRefusedPaths, pathDragContext, readTreeDrag } from "./dragPathsStore";
+import {
+	notifyRefusedPaths,
+	pathDragContext,
+	readOsDropPaths,
+	readTreeDrag,
+} from "./dragPathsStore";
 import { FileConflictBanner } from "./FileConflictBanner";
 import { fileEditSessionKey } from "./fileEditSessions";
 import { OpenInBrowserButton, useOpensInBrowser } from "./OpenInBrowserButton";
+import { hasOsFileDrag } from "./osDrop";
 import { resourceBytesUrl, useResetViewStateOnImplementationChange } from "./resourcePane";
 import { reviewFlagFor } from "./reviewModel";
 import { SendReviewButton } from "./SendReviewButton";
@@ -100,22 +106,26 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	);
 	const reviews = reviewable ? [review.worktree] : [];
 	const editable = !mobile && canWriteFiles(protocolVersion) && isWritableText(tab.meta);
+	const dropText = (absPaths: readonly string[]): string | null => {
+		const context = pathDragContext();
+		const { text, refused } = editorPathsText(
+			absPaths,
+			context.rootOf(tab.workspaceId),
+			context.platform,
+		);
+		notifyRefusedPaths(refused);
+		return text === "" ? null : text;
+	};
 	const editing: ResourceEditing | undefined = editable
 		? {
 				session: sessionKey,
 				drop: {
-					accepts: hasPathDrag,
+					accepts: (types) => hasPathDrag(types) || hasOsFileDrag(types),
 					text: (dataTransfer) => {
 						const items = readTreeDrag(dataTransfer);
-						if (items.length === 0) return null;
-						const context = pathDragContext();
-						const { text, refused } = editorPathsText(
-							items.map((item) => item.absPath),
-							context.rootOf(tab.workspaceId),
-							context.platform,
-						);
-						notifyRefusedPaths(refused);
-						return text === "" ? null : text;
+						if (items.length > 0) return dropText(items.map((item) => item.absPath));
+						if (!hasOsFileDrag(dataTransfer.types)) return null;
+						return readOsDropPaths(dataTransfer).then(dropText);
 					},
 				},
 				dirty: tab.edit !== undefined,

@@ -52,13 +52,12 @@ export function attachSaveAction(
 	return { setEditable: (value) => editable.set(value), dispose: () => action.dispose() };
 }
 
-export function insertTextAtClientPoint(
+function insertTextAt(
 	codeEditor: editor.IStandaloneCodeEditor,
-	point: { x: number; y: number },
+	position: monaco.IPosition,
 	text: string,
-): boolean {
-	const position = codeEditor.getTargetAtClientPoint(point.x, point.y)?.position;
-	if (!position || text === "") return false;
+): void {
+	if (text === "") return;
 	const range = new monaco.Range(
 		position.lineNumber,
 		position.column,
@@ -77,7 +76,6 @@ export function insertTextAtClientPoint(
 	codeEditor.executeEdits("thinkrail.drop", [{ range, text, forceMoveMarkers: true }], [caret]);
 	codeEditor.pushUndoStop();
 	codeEditor.focus();
-	return true;
 }
 
 export function attachTextDrop(
@@ -85,6 +83,7 @@ export function attachTextDrop(
 	container: HTMLElement,
 	current: () => ResourceDrop | undefined,
 ): () => void {
+	let attached = true;
 	const onDragOver = (event: DragEvent) => {
 		const drop = current();
 		if (!drop || !event.dataTransfer || !drop.accepts(event.dataTransfer.types)) return;
@@ -97,14 +96,22 @@ export function attachTextDrop(
 		if (!drop || !event.dataTransfer || !drop.accepts(event.dataTransfer.types)) return;
 		event.preventDefault();
 		event.stopPropagation();
+		const model = codeEditor.getModel();
+		const position = codeEditor.getTargetAtClientPoint(event.clientX, event.clientY)?.position;
+		const insert = (text: string | null) => {
+			if (!attached || text === null || !model || !position || codeEditor.getModel() !== model) {
+				return;
+			}
+			insertTextAt(codeEditor, model.validatePosition(position), text);
+		};
 		const text = drop.text(event.dataTransfer);
-		if (text !== null) {
-			insertTextAtClientPoint(codeEditor, { x: event.clientX, y: event.clientY }, text);
-		}
+		if (typeof text === "string" || text === null) insert(text);
+		else void text.then(insert);
 	};
 	container.addEventListener("dragover", onDragOver, true);
 	container.addEventListener("drop", onDrop, true);
 	return () => {
+		attached = false;
 		container.removeEventListener("dragover", onDragOver, true);
 		container.removeEventListener("drop", onDrop, true);
 	};

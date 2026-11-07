@@ -1,6 +1,7 @@
 import { i18n } from "@thinkrail/locales/react";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { type PathDragContext, type ResolvedPathDrag, readPathDrag } from "./dragPaths";
+import { readNativeDropBridge, readOsDrop, resolveOsDropPaths } from "./osDrop";
 
 export function pathDragContext(): PathDragContext {
 	const state = useAppStore.getState();
@@ -16,4 +17,14 @@ export function readTreeDrag(dataTransfer: DataTransfer): ResolvedPathDrag[] {
 
 export function notifyRefusedPaths(refused: number): void {
 	if (refused > 0) toast.error(i18n.t("panels.dragPaths.refused", { count: refused }));
+}
+
+export async function readOsDropPaths(dataTransfer: DataTransfer): Promise<string[]> {
+	const paths = await resolveOsDropPaths(
+		readOsDrop(dataTransfer),
+		useAppStore.getState().hostPlatform,
+		readNativeDropBridge(),
+	);
+	if (paths.length === 0) toast.error(i18n.t("panels.dragPaths.unavailable"));
+	return paths;
 }

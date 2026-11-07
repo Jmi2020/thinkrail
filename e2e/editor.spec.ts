@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, type Locator, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
+	dropOsFiles,
 	openFixtureProject,
 	openWorkspaceMenu,
 	revealFirstProjectWorkspaces,
@@ -757,4 +759,31 @@ test("a tree drop into a tab with a disk conflict edits the draft, keeps the ban
 	await expect(banner).toHaveCount(0);
 	await expect(tab.getByTestId("file-tab-dirty")).toHaveCount(0);
 	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // minedropped.ts\n");
+});
+
+test("dropping OS files with a file:// URI list on an open file inserts their paths at the drop point", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	writeFileSync(join(workspace.worktreePath, "edit.ts"), "const first = 1;\nconst second = 2;\n");
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: "edit.ts" }).dblclick();
+	const tab = page.getByTestId("editor-tab").filter({ hasText: "edit.ts" });
+	await expect(visibleEditor(page)).toContainText("const second");
+
+	const second = visibleEditor(page).locator(".view-line").filter({ hasText: "const second" });
+	const surface = visibleEditor(page).locator(".lines-content");
+	const box = await second.boundingBox();
+	const origin = await surface.boundingBox();
+	if (!box || !origin) throw new Error("no line box");
+	await dropOsFiles(surface, {
+		names: ["in tree.ts", "out.ts"],
+		uriList: `${pathToFileURL(join(workspace.worktreePath, "src", "in tree.ts")).href}\nfile:///elsewhere/out.ts`,
+		point: { x: origin.x + 400, y: box.y + box.height / 2 },
+	});
+
+	await expect(visibleEditor(page)).toContainText("const second = 2;src/in tree.ts");
+	await expect(visibleEditor(page)).toContainText("/elsewhere/out.ts");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
 });

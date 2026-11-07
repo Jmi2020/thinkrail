@@ -67,7 +67,7 @@ export interface ResourceReveal {
 
 export interface ResourceDrop {
 	accepts(types: readonly string[]): boolean;
-	text(dataTransfer: DataTransfer): string | null;
+	text(dataTransfer: DataTransfer): string | null | Promise<string | null>;
 }
 
 export interface ResourceEditing {

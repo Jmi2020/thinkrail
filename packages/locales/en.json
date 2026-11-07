@@ -1317,6 +1317,7 @@
 	"panels.diffSurface.undoFailed": "Couldn't undo the revert",
 	"panels.dragPaths.refused_one": "Skipped {{count}} path with control characters",
 	"panels.dragPaths.refused_other": "Skipped {{count}} paths with control characters",
+	"panels.dragPaths.unavailable": "Couldn't get the paths of the dropped files",
 	"panels.existingWorktree.description": "Choose a checkout already registered with this Git repository. ThinkRail will use it in place without moving, renaming, or taking ownership of it.",
 	"panels.existingWorktree.detachedHead": "Detached HEAD",
 	"panels.existingWorktree.detachedHint": "Create a branch in this worktree before opening it.",
