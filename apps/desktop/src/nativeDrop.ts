@@ -14,11 +14,12 @@ type DropTarget = Pick<EventTarget, "addEventListener">;
 export interface DropProbeDrop {
 	types: string[];
 	uriList: string;
-	text: string;
+	textLength: number;
 	names: string[];
+	target: string | null;
 }
 
-export type DropProbeRead = { paths: string[] } | { error: string };
+export type DropProbeRead = { changeCount: number; paths: string[] } | { error: string };
 
 export interface DropProbeDocument {
 	drops: (DropProbeDrop & { at: string })[];
@@ -27,6 +28,15 @@ export interface DropProbeDocument {
 
 function transferOf(event: Event): DataTransfer | null {
 	return (event as DragEvent).dataTransfer ?? null;
+}
+
+function carriesFilesOrUris(types: readonly string[]): boolean {
+	return types.includes("Files") || types.includes("text/uri-list");
+}
+
+function testIdOf(target: EventTarget | null): string | null {
+	if (!target || typeof Reflect.get(target, "closest") !== "function") return null;
+	return (target as Element).closest("[data-testid]")?.getAttribute("data-testid") ?? null;
 }
 
 export function createNativeDropBridge(
@@ -59,8 +69,9 @@ function boundDrop(drop: DropProbeDrop): DropProbeDrop {
 	return {
 		types: drop.types.slice(0, MAX_PROBE_NAMES).map(boundText),
 		uriList: boundText(drop.uriList),
-		text: boundText(drop.text),
+		textLength: drop.textLength,
 		names: drop.names.slice(0, MAX_PROBE_NAMES).map(boundText),
+		target: drop.target === null ? null : boundText(drop.target),
 	};
 }
 
@@ -68,8 +79,7 @@ export function installDropProbe(target: DropTarget, send: (drop: DropProbeDrop)
 	target.addEventListener(
 		"dragover",
 		(event) => {
-			const types = transferOf(event)?.types ?? [];
-			if (types.includes("Files") || types.includes("text/uri-list")) event.preventDefault();
+			if (carriesFilesOrUris(transferOf(event)?.types ?? [])) event.preventDefault();
 		},
 		true,
 	);
@@ -77,13 +87,14 @@ export function installDropProbe(target: DropTarget, send: (drop: DropProbeDrop)
 		"drop",
 		(event) => {
 			const transfer = transferOf(event);
-			if (!transfer) return;
+			if (!transfer || !carriesFilesOrUris(transfer.types)) return;
 			send(
 				boundDrop({
 					types: [...transfer.types],
 					uriList: transfer.getData("text/uri-list"),
-					text: transfer.getData("text/plain"),
+					textLength: transfer.getData("text/plain").length,
 					names: Array.from(transfer.files, (file) => file.name),
+					target: testIdOf(event.target),
 				}),
 			);
 		},
@@ -103,11 +114,14 @@ export function readDropProbeDrop(payload: unknown): DropProbeDrop | null {
 	if (typeof payload !== "object" || payload === null) return null;
 	const types = Reflect.get(payload, "types");
 	const uriList = Reflect.get(payload, "uriList");
-	const text = Reflect.get(payload, "text");
+	const textLength = Reflect.get(payload, "textLength");
 	const names = Reflect.get(payload, "names");
+	const target = Reflect.get(payload, "target");
 	if (!isStringArray(types) || !isStringArray(names)) return null;
-	if (typeof uriList !== "string" || typeof text !== "string") return null;
-	return boundDrop({ types, uriList, text, names });
+	if (typeof uriList !== "string" || !Number.isSafeInteger(textLength) || textLength < 0)
+		return null;
+	if (target !== null && typeof target !== "string") return null;
+	return boundDrop({ types, uriList, textLength, names, target });
 }
 
 export function createDropProbeLog(

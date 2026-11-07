@@ -115,19 +115,34 @@ describe("installDropProbe", () => {
 		expect(target.listeners.every((entry) => entry.capture)).toBe(true);
 	});
 
-	test("sends what the drop delivered", () => {
+	test("sends what a file or URI drop delivered and where it landed, never the dragged text", () => {
 		const target = fakeWindow();
 		const sent: unknown[] = [];
 		installDropProbe(target, (drop) => sent.push(drop));
+		const landing = {
+			closest: (selector: string) =>
+				selector === "[data-testid]" ? { getAttribute: () => "terminal-instance" } : null,
+		};
 		target.fire("drop", {
-			dataTransfer: transfer({ "text/uri-list": "", "text/plain": "x" }, ["a b.txt"]),
+			dataTransfer: transfer({ "text/uri-list": "", "text/plain": "secret" }, ["a b.txt"]),
+			target: landing as unknown as EventTarget,
 		});
+		target.fire("drop", { dataTransfer: transfer({ "text/plain": "dragged prose" }) });
+		target.fire("drop", { dataTransfer: transfer({ "text/uri-list": "https://x.test/" }) });
 		expect(sent).toEqual([
 			{
 				types: ["text/uri-list", "text/plain", "Files"],
 				uriList: "",
-				text: "x",
+				textLength: 6,
 				names: ["a b.txt"],
+				target: "terminal-instance",
+			},
+			{
+				types: ["text/uri-list"],
+				uriList: "https://x.test/",
+				textLength: 0,
+				names: [],
+				target: null,
 			},
 		]);
 	});
@@ -135,19 +150,30 @@ describe("installDropProbe", () => {
 
 describe("drop probe log", () => {
 	test("validates and bounds a probed drop", () => {
+		const valid = { types: ["Files"], uriList: "", textLength: 0, names: [], target: null };
 		expect(readDropProbeDrop(null)).toBeNull();
-		expect(readDropProbeDrop({ types: "Files", uriList: "", text: "", names: [] })).toBeNull();
-		expect(readDropProbeDrop({ types: [1], uriList: "", text: "", names: [] })).toBeNull();
+		expect(readDropProbeDrop(valid)).toEqual(valid);
+		for (const bad of [
+			{ types: "Files" },
+			{ types: [1] },
+			{ textLength: -1 },
+			{ textLength: "3" },
+			{ text: "x", textLength: undefined },
+			{ target: 3 },
+		]) {
+			expect(readDropProbeDrop({ ...valid, ...bad })).toBeNull();
+		}
 		const bounded = readDropProbeDrop({
-			types: ["Files"],
+			...valid,
 			uriList: "u".repeat(20_000),
-			text: "",
 			names: Array.from({ length: 300 }, () => "n".repeat(20_000)),
+			target: "t".repeat(20_000),
 			extra: "dropped",
 		});
 		expect(bounded?.uriList).toHaveLength(16 * 1024);
 		expect(bounded?.names).toHaveLength(256);
 		expect(bounded?.names[0]).toHaveLength(16 * 1024);
+		expect(bounded?.target).toHaveLength(16 * 1024);
 		expect(bounded && "extra" in bounded).toBe(false);
 	});
 
@@ -158,10 +184,16 @@ describe("drop probe log", () => {
 			() => "2026-11-06T00:00:00.000Z",
 		);
 		for (let index = 0; index < 25; index += 1) {
-			log.recordDrop({ types: ["Files"], uriList: "", text: "", names: [`f${index}`] });
+			log.recordDrop({
+				types: ["Files"],
+				uriList: "",
+				textLength: 0,
+				names: [`f${index}`],
+				target: null,
+			});
 		}
 		log.recordDrop("malformed");
-		log.recordRead({ paths: ["/tmp/a"] });
+		log.recordRead({ changeCount: 3, paths: ["/tmp/a"] });
 		log.recordRead({ error: "DRAG_PASTEBOARD_TIMEOUT" });
 		const last = written.at(-1);
 		expect(written).toHaveLength(27);
@@ -169,7 +201,7 @@ describe("drop probe log", () => {
 		expect(last?.drops[0]?.names).toEqual(["f5"]);
 		expect(last?.drops[0]?.at).toBe("2026-11-06T00:00:00.000Z");
 		expect(last?.reads).toEqual([
-			{ at: "2026-11-06T00:00:00.000Z", paths: ["/tmp/a"] },
+			{ at: "2026-11-06T00:00:00.000Z", changeCount: 3, paths: ["/tmp/a"] },
 			{ at: "2026-11-06T00:00:00.000Z", error: "DRAG_PASTEBOARD_TIMEOUT" },
 		]);
 	});

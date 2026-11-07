@@ -200,7 +200,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
   fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
   side applied; `NativeDropBridge` offers payload-free `readDroppedPaths()`, the absolute paths of the files
-  in the OS drag that just dropped on the page (`[]` when the shell cannot read them). The
+  in the most recent OS drag, served once per drag (`[]` when already served or unreadable). The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,

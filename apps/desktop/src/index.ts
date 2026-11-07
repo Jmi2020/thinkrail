@@ -26,7 +26,7 @@ import {
 } from "./applicationMenu";
 import { attributionClaimOnFirstReadiness } from "./attributionReadiness";
 import { deliverDeepLinkWhenReady } from "./deepLinkBootstrap";
-import { DragPasteboardError, readDragPasteboardPaths } from "./dragPasteboard";
+import { createDroppedPathsReader, DragPasteboardError } from "./dragPasteboard";
 import { desktopError, setDesktopErrorReporter } from "./errorReporting";
 import { installExternalNavigation, windowNavigationRules } from "./externalNavigation";
 import { createKeyStateReader } from "./keyState";
@@ -325,6 +325,18 @@ async function start(): Promise<void> {
 	const dropProbe = dropProbePath
 		? createDropProbeLog((document) => writeReady(dropProbePath, document))
 		: null;
+	const readDroppedPaths = createDroppedPathsReader({
+		onRun: (run) => {
+			if (!("error" in run)) {
+				dropProbe?.recordRead(run);
+				return;
+			}
+			desktopError("drop", "could not read the drag pasteboard", run.error);
+			dropProbe?.recordRead({
+				error: run.error instanceof DragPasteboardError ? run.error.code : "UNKNOWN",
+			});
+		},
+	});
 	let mainWindow: BrowserWindow;
 	const commitPageZoom = (zoom: number, source: PageZoomSource) => {
 		pageZoom.write(zoom);
@@ -377,19 +389,7 @@ async function start(): Promise<void> {
 					await updateController.dismissInstallResult();
 					return undefined;
 				},
-				readDroppedPaths: async () => {
-					try {
-						const paths = await readDragPasteboardPaths();
-						dropProbe?.recordRead({ paths });
-						return paths;
-					} catch (error) {
-						desktopError("drop", "could not read the drag pasteboard", error);
-						dropProbe?.recordRead({
-							error: error instanceof DragPasteboardError ? error.code : "UNKNOWN",
-						});
-						return [];
-					}
-				},
+				readDroppedPaths: () => readDroppedPaths(),
 				showNotification: (input): undefined => {
 					Utils.showNotification(nativeNotificationOptions(input));
 				},

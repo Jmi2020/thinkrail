@@ -1,9 +1,12 @@
 const TIMEOUT_MS = 3000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_PATHS = 256;
+const MIN_SPAWN_INTERVAL_MS = 500;
 
 export const DRAG_PASTEBOARD_SCRIPT = `ObjC.import('AppKit');
-var urls = $.NSPasteboard.pasteboardWithName($.NSPasteboardNameDrag).readObjectsForClassesOptions(
+var board = $.NSPasteboard.pasteboardWithName($.NSPasteboardNameDrag);
+var changeCount = Number(board.changeCount);
+var urls = board.readObjectsForClassesOptions(
   $([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true })
 );
 var paths = [];
@@ -13,7 +16,7 @@ if (urls) {
     if (url.isFileURL) paths.push(ObjC.unwrap(url.path));
   }
 }
-JSON.stringify(paths);`;
+JSON.stringify({ changeCount: changeCount, paths: paths });`;
 
 export type DragPasteboardErrorCode =
 	| "DRAG_PASTEBOARD_TIMEOUT"
@@ -31,6 +34,13 @@ export class DragPasteboardError extends Error {
 		this.code = code;
 	}
 }
+
+export interface DragPasteboardSnapshot {
+	changeCount: number;
+	paths: string[];
+}
+
+export type DragPasteboardRun = DragPasteboardSnapshot | { error: unknown };
 
 export interface CommandResult {
 	exitCode: number | null;
@@ -55,35 +65,41 @@ const runBoundedCommand: CommandRunner = async (command, limits) => {
 	return { exitCode: proc.exitCode, stdout };
 };
 
-export function parseDragPasteboardOutput(stdout: string): string[] {
+export function parseDragPasteboardOutput(stdout: string): DragPasteboardSnapshot {
 	let value: unknown;
 	try {
 		value = JSON.parse(stdout);
 	} catch (error) {
 		throw new DragPasteboardError("DRAG_PASTEBOARD_INVALID_RESPONSE", error);
 	}
-	if (!Array.isArray(value)) throw new DragPasteboardError("DRAG_PASTEBOARD_INVALID_RESPONSE");
-	if (value.length > MAX_PATHS) throw new DragPasteboardError("DRAG_PASTEBOARD_FILE_LIMIT");
+	if (typeof value !== "object" || value === null) {
+		throw new DragPasteboardError("DRAG_PASTEBOARD_INVALID_RESPONSE");
+	}
+	const changeCount = Reflect.get(value, "changeCount");
+	const entries = Reflect.get(value, "paths");
+	if (!Number.isSafeInteger(changeCount) || changeCount < 0 || !Array.isArray(entries)) {
+		throw new DragPasteboardError("DRAG_PASTEBOARD_INVALID_RESPONSE");
+	}
+	if (entries.length > MAX_PATHS) throw new DragPasteboardError("DRAG_PASTEBOARD_FILE_LIMIT");
 	const paths: string[] = [];
-	for (const entry of value) {
+	for (const entry of entries) {
 		if (typeof entry !== "string" || !entry.startsWith("/") || /\p{Cc}/u.test(entry)) {
 			throw new DragPasteboardError("DRAG_PASTEBOARD_INVALID_RESPONSE");
 		}
 		paths.push(entry);
 	}
-	return paths;
+	return { changeCount, paths };
 }
 
-export async function readDragPasteboardPaths(
-	options: { platform?: NodeJS.Platform; run?: CommandRunner } = {},
-): Promise<string[]> {
-	if ((options.platform ?? process.platform) !== "darwin") return [];
+export async function readDragPasteboard(
+	run: CommandRunner = runBoundedCommand,
+): Promise<DragPasteboardSnapshot> {
 	let result: CommandResult;
 	try {
-		result = await (options.run ?? runBoundedCommand)(
-			["/usr/bin/osascript", "-l", "JavaScript", "-e", DRAG_PASTEBOARD_SCRIPT],
-			{ timeoutMs: TIMEOUT_MS, maxBytes: MAX_OUTPUT_BYTES },
-		);
+		result = await run(["/usr/bin/osascript", "-l", "JavaScript", "-e", DRAG_PASTEBOARD_SCRIPT], {
+			timeoutMs: TIMEOUT_MS,
+			maxBytes: MAX_OUTPUT_BYTES,
+		});
 	} catch (error) {
 		throw new DragPasteboardError("DRAG_PASTEBOARD_COMMAND_FAILED", error);
 	}
@@ -93,4 +109,48 @@ export async function readDragPasteboardPaths(
 	if (result.exitCode === null) throw new DragPasteboardError("DRAG_PASTEBOARD_TIMEOUT");
 	if (result.exitCode !== 0) throw new DragPasteboardError("DRAG_PASTEBOARD_COMMAND_FAILED");
 	return parseDragPasteboardOutput(result.stdout);
+}
+
+export function createDroppedPathsReader(
+	options: {
+		platform?: NodeJS.Platform;
+		read?: () => Promise<DragPasteboardSnapshot>;
+		now?: () => number;
+		sleep?: (ms: number) => Promise<unknown>;
+		onRun?: (run: DragPasteboardRun) => void;
+	} = {},
+): () => Promise<string[]> {
+	if ((options.platform ?? process.platform) !== "darwin") return async () => [];
+	const read = options.read ?? (() => readDragPasteboard());
+	const now = options.now ?? (() => performance.now());
+	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+	let lastSpawnAt = Number.NEGATIVE_INFINITY;
+	let served: number | null = null;
+	let inFlight: Promise<DragPasteboardSnapshot | null> | null = null;
+	const runOnce = async (): Promise<DragPasteboardSnapshot | null> => {
+		const wait = lastSpawnAt + MIN_SPAWN_INTERVAL_MS - now();
+		if (wait > 0) await sleep(wait);
+		lastSpawnAt = now();
+		try {
+			const snapshot = await read();
+			options.onRun?.(snapshot);
+			return snapshot;
+		} catch (error) {
+			options.onRun?.({ error });
+			return null;
+		}
+	};
+	return async () => {
+		if (!inFlight) {
+			const current = runOnce();
+			inFlight = current;
+			void current.finally(() => {
+				if (inFlight === current) inFlight = null;
+			});
+		}
+		const snapshot = await inFlight;
+		if (!snapshot || snapshot.changeCount === served) return [];
+		served = snapshot.changeCount;
+		return snapshot.paths;
+	};
 }
