@@ -518,27 +518,38 @@ export function visibleTerminalScreen(page: Page): Locator {
 	return visibleTerminal(page).locator(".xterm-rows");
 }
 
-/** Dispatches the `drop` an OS file manager would deliver: `Files` plus an optional `text/uri-list`. */
-export async function dropOsFiles(
+/** Dispatches a synthetic drag event; `stopped` means a handler kept it from bubbling to `window`. */
+export function dispatchDrag(
 	target: Locator,
-	drop: { names: string[]; uriList?: string; point?: { x: number; y: number } },
-): Promise<void> {
-	await target.evaluate((element, { names, uriList, point }) => {
-		const transfer = new DataTransfer();
-		if (uriList !== undefined) transfer.setData("text/uri-list", uriList);
-		for (const name of names) transfer.items.add(new File(["x"], name));
-		const rect = element.getBoundingClientRect();
-		const at = point ?? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-		element.dispatchEvent(
-			new DragEvent("drop", {
-				bubbles: true,
-				cancelable: true,
-				dataTransfer: transfer,
-				clientX: at.x,
-				clientY: at.y,
-			}),
-		);
-	}, drop);
+	type: "dragover" | "drop",
+	drag: { names?: string[]; data?: Record<string, string>; point?: { x: number; y: number } },
+): Promise<{ prevented: boolean; stopped: boolean }> {
+	return target.evaluate(
+		(element, { type, names, data, point }) => {
+			const transfer = new DataTransfer();
+			for (const [format, value] of Object.entries(data ?? {})) transfer.setData(format, value);
+			for (const name of names ?? []) transfer.items.add(new File(["x"], name));
+			const rect = element.getBoundingClientRect();
+			const at = point ?? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+			let bubbled = false;
+			const onWindow = () => {
+				bubbled = true;
+			};
+			window.addEventListener(type, onWindow);
+			const prevented = !element.dispatchEvent(
+				new DragEvent(type, {
+					bubbles: true,
+					cancelable: true,
+					dataTransfer: transfer,
+					clientX: at.x,
+					clientY: at.y,
+				}),
+			);
+			window.removeEventListener(type, onWindow);
+			return { prevented, stopped: !bubbled };
+		},
+		{ type, ...drag },
+	);
 }
 
 export function pseudoBackgroundColor(element: Locator, pseudo: string): Promise<string> {

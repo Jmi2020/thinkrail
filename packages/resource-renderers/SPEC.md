@@ -157,7 +157,10 @@ dropped on the editable Monaco view. The package stays app-agnostic: it only ask
 inserts it at the drop point (`getTargetAtClientPoint` → `executeEdits`, so the tab turns dirty through the
 normal model listener), as its own undo step, and moves the caret after it. `text` may return a promise when the
 host must ask elsewhere (an OS file drop): the view takes the position at drop time and inserts once the promise
-resolves, clamped to the model, only if the editor is still mounted with the same model. Without `editing`
+resolves, clamped to the model, only if the editor is still mounted with the same model; a rejected promise
+inserts nothing. Monaco's own `DragAndDropObserver` calls `preventDefault` on every `dragover` over the
+editor's container, so the hook claims an accepted drag by stopping its propagation, and a drag the host does not
+accept passes through untouched. Without `editing`
 (read-only, binary, LFS, phone) the view takes no drop.
 
 Renderer implementations are never exported; they stay behind each registration's dynamic

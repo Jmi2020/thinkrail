@@ -25,6 +25,7 @@ export async function readOsDropPaths(dataTransfer: DataTransfer): Promise<strin
 		useAppStore.getState().hostPlatform,
 		readNativeDropBridge(),
 	);
+	if (paths === null) return [];
 	if (paths.length === 0) toast.error(i18n.t("panels.dragPaths.unavailable"));
 	return paths;
 }

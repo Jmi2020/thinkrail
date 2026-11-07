@@ -206,10 +206,27 @@ describe("resolveOsDropPaths", () => {
 			),
 		).resolves.toEqual([]);
 		const shell = bridge(async () => ["/a"]);
-		await expect(
-			resolveOsDropPaths({ uriList: "https://example.com", names: [] }, "darwin", shell),
-		).resolves.toEqual([]);
+		await expect(resolveOsDropPaths({ uriList: "", names: [] }, "darwin", shell)).resolves.toEqual(
+			[],
+		);
 		expect(shell.calls).toBe(0);
+	});
+
+	it("answers null for a web-content drop (only non-file URIs) without asking the shell", async () => {
+		const shell = bridge(async () => ["/tmp/image.png"]);
+		for (const uriList of ["https://example.com/image.png", "# c\r\nblob:https://x/1\r\ndata:,x"]) {
+			await expect(
+				resolveOsDropPaths({ uriList, names: ["image.png"] }, "darwin", shell),
+			).resolves.toBeNull();
+		}
+		expect(shell.calls).toBe(0);
+		await expect(
+			resolveOsDropPaths(
+				{ uriList: "file://server/share/image.png", names: ["image.png"] },
+				"darwin",
+				shell,
+			),
+		).resolves.toEqual(["/tmp/image.png"]);
 	});
 
 	it("asks the shell synchronously, while the preload's drop gate is still armed", () => {

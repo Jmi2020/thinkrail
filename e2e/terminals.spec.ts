@@ -6,7 +6,7 @@ import {
 	activeWorktreeRow,
 	closeSettings,
 	createWorkspaceViaDialog,
-	dropOsFiles,
+	dispatchDrag,
 	openFixtureProject,
 	openSettingsSection,
 	openTerminal,
@@ -1352,14 +1352,25 @@ test("dropping a Files-tree row on the terminal types its quoted absolute path",
 	await expect(visibleTerminal(page).locator(".xterm-helper-textarea")).toBeFocused();
 });
 
-test("dropping OS files with a file:// URI list types their quoted paths", async ({ page }) => {
+test("the terminal accepts only file drags, and types the quoted paths of a file:// URI list", async ({
+	page,
+}) => {
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
 	await waitTerminalReady(page);
+	const terminal = visibleTerminal(page);
+	const link = { data: { "text/uri-list": "https://example.com/" } };
+	const text = { data: { "text/plain": "hello" } };
+	expect((await dispatchDrag(terminal, "dragover", link)).prevented).toBe(false);
+	expect((await dispatchDrag(terminal, "dragover", text)).prevented).toBe(false);
+	expect((await dispatchDrag(terminal, "dragover", { names: ["a.txt"] })).prevented).toBe(true);
 
-	await dropOsFiles(visibleTerminal(page), {
+	await dispatchDrag(terminal, "drop", {
 		names: ["it's.txt", "b.md"],
-		uriList: "file:///tmp/thinkrail%20drop/it%27s.txt\r\nhttps://example.com/x\r\nfile:///tmp/b.md",
+		data: {
+			"text/uri-list":
+				"file:///tmp/thinkrail%20drop/it%27s.txt\r\nhttps://example.com/x\r\nfile:///tmp/b.md",
+		},
 	});
 
 	await expect(visibleTerminalScreen(page)).toContainText(
@@ -1381,10 +1392,10 @@ test("a file drop the shell resolves pastes only when its basenames match the dr
 	await createWorkspaceViaDialog(page);
 	await waitTerminalReady(page);
 
-	await dropOsFiles(visibleTerminal(page), { names: ["a b.txt"] });
+	await dispatchDrag(visibleTerminal(page), "drop", { names: ["a b.txt"] });
 	await expect(visibleTerminalScreen(page)).toContainText("'/tmp/from shell/a b.txt'");
 
-	await dropOsFiles(visibleTerminal(page), { names: ["fresh.txt"] });
+	await dispatchDrag(visibleTerminal(page), "drop", { names: ["fresh.txt"] });
 	await expect(
 		page.getByTestId("toast").filter({ hasText: "Couldn't get the paths of the dropped files" }),
 	).toBeVisible();

@@ -41,15 +41,25 @@ function fileUriPath(uri: string, platform: HostPlatform | null): string | null 
 	return drive ? `${drive[1]}${(drive[2] ?? "/").replaceAll("/", "\\")}` : null;
 }
 
+function uriEntries(uriList: string): string[] {
+	return uriList
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((entry) => entry !== "" && !entry.startsWith("#"));
+}
+
 export function fileUriPaths(uriList: string, platform: HostPlatform | null): string[] {
 	const paths: string[] = [];
-	for (const line of uriList.split(/\r?\n/)) {
-		const entry = line.trim();
-		if (entry === "" || entry.startsWith("#")) continue;
+	for (const entry of uriEntries(uriList)) {
 		const path = fileUriPath(entry, platform);
 		if (path !== null) paths.push(path);
 	}
 	return paths.length > MAX_DROPPED_PATHS ? [] : paths;
+}
+
+function isWebContentDrop(uriList: string): boolean {
+	const entries = uriEntries(uriList);
+	return entries.length > 0 && entries.every((entry) => !/^file:/i.test(entry));
 }
 
 function basename(path: string): string {
@@ -100,9 +110,10 @@ export async function resolveOsDropPaths(
 	drop: OsDrop,
 	platform: HostPlatform | null,
 	bridge: NativeDropBridge | null,
-): Promise<string[]> {
+): Promise<string[] | null> {
 	const fromUris = fileUriPaths(drop.uriList, platform);
 	if (fromUris.length > 0) return fromUris;
+	if (isWebContentDrop(drop.uriList)) return null;
 	if (drop.names.length === 0 || !bridge) return [];
 	let answer: unknown;
 	try {

@@ -3765,11 +3765,14 @@ menu has closed, because a closing menu returns focus to its row; disabled
   defaults. `osDrop.ts` snapshots the drop synchronously (`getData` and `files` read empty once the event
   returns), then resolves absolute paths: (1) the `file://` entries of `text/uri-list` (RFC 2483 lines, `#`
   comments skipped; empty or `localhost` host, no query or fragment, percent-decoded; on a `win32` host
-  `/C:/x` becomes `C:\x`), which no WebKit port provides ([[module-desktop]]) but another browser host may;
-  otherwise (2) `NativeDropBridge.readDroppedPaths()` when the shell offers it, accepted only as an array of at
-  most 256 absolute paths whose NFC-normalized basenames equal the drop's `files[].name` as a multiset — the
-  drag pasteboard outlives its drag, so any mismatch means the answer belongs to another drag. More than 256
-  URI paths resolve nothing. Paths then go through `terminalPathsText` / `editorPathsText`, so
+  `/C:/x` becomes `C:\x`), which no WebKit port provides ([[module-desktop]]) but another browser host may. These
+  are the *client's* paths, read with the host's platform: a browser on another machine than the host would
+  paste paths that only exist on that machine. Otherwise (2) `NativeDropBridge.readDroppedPaths()` when the shell
+  offers it, accepted only as an array of at most 256 absolute paths whose NFC-normalized basenames equal the
+  drop's `files[].name` as a multiset. The drag pasteboard outlives its drag, so a mismatch means the answer
+  belongs to another drag; the shell also serves each drag only once. More than 256 URI paths resolve nothing. A
+  drop whose URI list holds only non-`file:` URLs (an image or link dragged inside the page also carries `Files`)
+  is web content, not an OS file drop: it asks no shell and shows no toast. Paths then go through `terminalPathsText` / `editorPathsText`, so
   `isSafeDropPath` and the refused-count toast apply unchanged. A drop that resolves no path (a browser or CLI
   host without the bridge, a Linux desktop, a stale pasteboard) toasts "Couldn't get the paths of the dropped
   files" and inserts nothing. The terminal pastes when the read settles and only while the pty is live; the

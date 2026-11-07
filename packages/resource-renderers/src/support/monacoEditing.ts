@@ -106,7 +106,7 @@ export function attachTextDrop(
 		};
 		const text = drop.text(event.dataTransfer);
 		if (typeof text === "string" || text === null) insert(text);
-		else void text.then(insert);
+		else void text.then(insert, () => {});
 	};
 	container.addEventListener("dragover", onDragOver, true);
 	container.addEventListener("drop", onDrop, true);

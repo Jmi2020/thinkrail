@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { expect, type Locator, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
-	dropOsFiles,
+	dispatchDrag,
 	openFixtureProject,
 	openWorkspaceMenu,
 	revealFirstProjectWorkspaces,
@@ -761,7 +761,7 @@ test("a tree drop into a tab with a disk conflict edits the draft, keeps the ban
 	expect(readFileSync(path, "utf8")).toBe("export const value = 1; // minedropped.ts\n");
 });
 
-test("dropping OS files with a file:// URI list on an open file inserts their paths at the drop point", async ({
+test("an open file accepts only file drags, and inserts a file:// URI list's paths at the drop point", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
@@ -777,9 +777,21 @@ test("dropping OS files with a file:// URI list on an open file inserts their pa
 	const box = await second.boundingBox();
 	const origin = await surface.boundingBox();
 	if (!box || !origin) throw new Error("no line box");
-	await dropOsFiles(surface, {
+	const container = visibleEditor(page).locator("xpath=..");
+	const link = { data: { "text/uri-list": "https://example.com/" } };
+	const text = { data: { "text/plain": "hello" } };
+	expect((await dispatchDrag(container, "dragover", link)).stopped).toBe(false);
+	expect((await dispatchDrag(container, "dragover", text)).stopped).toBe(false);
+	expect(await dispatchDrag(container, "dragover", { names: ["a.txt"] })).toEqual({
+		prevented: true,
+		stopped: true,
+	});
+
+	await dispatchDrag(surface, "drop", {
 		names: ["in tree.ts", "out.ts"],
-		uriList: `${pathToFileURL(join(workspace.worktreePath, "src", "in tree.ts")).href}\nfile:///elsewhere/out.ts`,
+		data: {
+			"text/uri-list": `${pathToFileURL(join(workspace.worktreePath, "src", "in tree.ts")).href}\nfile:///elsewhere/out.ts`,
+		},
 		point: { x: origin.x + 400, y: box.y + box.height / 2 },
 	});
 
