@@ -2,11 +2,13 @@ import {
 	MAX_DROPPED_PATHS,
 	type NativeDropBridge,
 	type NativeFileDrop,
+	type NativeFileDrops,
 } from "@thinkrail/contracts";
 import { prependPreloadGlobal } from "./preloadGlobals";
 
 export const NATIVE_DROP_GLOBAL = "__THINKRAIL_NATIVE_DROP__";
 export const DROP_PROBE_GLOBAL = "__THINKRAIL_DROP_PROBE__";
+export const NATIVE_FILE_DROPS_GLOBAL = "__THINKRAIL_NATIVE_FILE_DROPS__";
 
 const READ_WINDOW_MS = 2000;
 const FILE_DROP_INTERVAL_MS = 250;
@@ -48,8 +50,16 @@ export function createNativeDropBridge(
 	target: DropTarget,
 	read: () => Promise<string[]>,
 	subscribeFileDrops: (listener: (drop: NativeFileDrop) => void) => () => void,
+	nativeFileDrops: NativeFileDrops | null,
 	now: () => number = () => performance.now(),
 ): NativeDropBridge {
+	if (nativeFileDrops) {
+		return Object.freeze({
+			readDroppedPaths: () => Promise.resolve([]),
+			subscribeFileDrops,
+			nativeFileDrops: Object.freeze({ stagingDirectory: nativeFileDrops.stagingDirectory }),
+		});
+	}
 	let armedAt: number | null = null;
 	target.addEventListener(
 		"drop",
@@ -66,6 +76,18 @@ export function createNativeDropBridge(
 		},
 		subscribeFileDrops,
 	});
+}
+
+export function readNativeFileDrops(value: unknown): NativeFileDrops | null {
+	if (typeof value !== "object" || value === null) return null;
+	const stagingDirectory = Reflect.get(value, "stagingDirectory");
+	return typeof stagingDirectory === "string" && stagingDirectory.startsWith("/")
+		? { stagingDirectory }
+		: null;
+}
+
+export function injectNativeFileDrops(preloadSource: string, drops: NativeFileDrops): string {
+	return prependPreloadGlobal(preloadSource, NATIVE_FILE_DROPS_GLOBAL, drops);
 }
 
 export function readFileDropDetail(detail: unknown): NativeFileDrop | null {

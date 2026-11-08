@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -29,9 +29,15 @@ import { deliverDeepLinkWhenReady } from "./deepLinkBootstrap";
 import { createDroppedPathsReader, DragPasteboardError } from "./dragPasteboard";
 import { desktopError, setDesktopErrorReporter } from "./errorReporting";
 import { installExternalNavigation, windowNavigationRules } from "./externalNavigation";
+import { enableNativeFileDrops, pruneDropStaging, readFilePromiseSdk } from "./fileDropStaging";
 import { createKeyStateReader } from "./keyState";
 import { readNativeClipboard } from "./nativeClipboard";
-import { createDropProbeLog, createFileDropForwarder, injectDropProbe } from "./nativeDrop";
+import {
+	createDropProbeLog,
+	createFileDropForwarder,
+	injectDropProbe,
+	injectNativeFileDrops,
+} from "./nativeDrop";
 import {
 	type DesktopDialogLabels,
 	readDialogLabels,
@@ -194,6 +200,16 @@ function nativeLabelsPath(): string {
 	return join(desktopUserData(), "native-labels.json");
 }
 
+function createDropStaging(directory: string): string | null {
+	try {
+		mkdirSync(directory, { recursive: true, mode: 0o700 });
+		return realpathSync(directory);
+	} catch (error) {
+		desktopError("drop", "could not prepare the drop staging folder", error);
+		return null;
+	}
+}
+
 function writeReady(path: string, payload: unknown): void {
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, JSON.stringify(payload));
@@ -325,6 +341,12 @@ async function start(): Promise<void> {
 	const dropProbe = dropProbePath
 		? createDropProbeLog((document) => writeReady(dropProbePath, document))
 		: null;
+	pruneDropStaging(host.dropStagingDir);
+	const nativeFileDrops = enableNativeFileDrops(
+		process.platform,
+		readFilePromiseSdk(BrowserView),
+		() => createDropStaging(host.dropStagingDir),
+	);
 	const readDroppedPaths = createDroppedPathsReader({
 		onRun: (run) => {
 			if (!("error" in run)) {
@@ -389,7 +411,7 @@ async function start(): Promise<void> {
 					await updateController.dismissInstallResult();
 					return undefined;
 				},
-				readDroppedPaths: () => readDroppedPaths(),
+				readDroppedPaths: () => (nativeFileDrops ? [] : readDroppedPaths()),
 				showNotification: (input): undefined => {
 					Utils.showNotification(nativeNotificationOptions(input));
 				},
@@ -448,8 +470,14 @@ async function start(): Promise<void> {
 					injectInitialDesktopPreferences(preloadSource, initialPreferences),
 					windowChromePreloadSeed(windowChrome),
 				);
+	const withNativeFileDrops =
+		seededPreload !== null && nativeFileDrops
+			? injectNativeFileDrops(seededPreload, nativeFileDrops)
+			: seededPreload;
 	const preload =
-		seededPreload !== null && dropProbe ? injectDropProbe(seededPreload) : seededPreload;
+		withNativeFileDrops !== null && dropProbe
+			? injectDropProbe(withNativeFileDrops)
+			: withNativeFileDrops;
 	mainWindow = createWindowWithWebviewFocus(
 		(options) => new BrowserWindow(options),
 		{

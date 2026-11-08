@@ -17,6 +17,7 @@ export interface DesktopHost {
 	port: number;
 	requested: number;
 	reportError(error: unknown, scope: string): void;
+	dropStagingDir: string;
 }
 
 export interface DesktopServerRuntime {

@@ -137,7 +137,7 @@ try {
 	writeFileSync(
 		generatedEntry,
 		`${sources.extensions.map((extension, index) => `import factory${index} from ${JSON.stringify(extension.entry)};`).join("\n")}
-import { bootHost, registerBundledRuntime, reportDesktopError } from "@thinkrail/server";
+import { bootHost, dropStagingDir, registerBundledRuntime, reportDesktopError } from "@thinkrail/server";
 
 export async function startDesktopHost(options) {
   await registerBundledRuntime({
@@ -163,7 +163,7 @@ export async function startDesktopHost(options) {
       ...(options.openExternal ? { openExternal: options.openExternal } : {}),
     },
   });
-  return { ...host, reportError: reportDesktopError };
+  return { ...host, reportError: reportDesktopError, dropStagingDir: dropStagingDir() };
 }
 `,
 	);

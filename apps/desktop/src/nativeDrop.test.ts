@@ -7,9 +7,12 @@ import {
 	DROP_PROBE_GLOBAL,
 	type DropProbeDocument,
 	injectDropProbe,
+	injectNativeFileDrops,
 	installDropProbe,
+	NATIVE_FILE_DROPS_GLOBAL,
 	readDropProbeDrop,
 	readFileDropDetail,
+	readNativeFileDrops,
 } from "./nativeDrop";
 
 type Listener = (event: Event) => void;
@@ -56,6 +59,7 @@ function setup() {
 			fileDropListeners.push(listener);
 			return () => fileDropListeners.splice(fileDropListeners.indexOf(listener), 1);
 		},
+		null,
 		() => now,
 	);
 	return {
@@ -106,6 +110,54 @@ describe("createNativeDropBridge", () => {
 		drop(true, transfer({ "text/uri-list": "https://example.com" }));
 		await expect(bridge.readDroppedPaths()).resolves.toEqual([]);
 		expect(reads()).toBe(0);
+	});
+});
+
+describe("native macOS file drops", () => {
+	test("a bridge whose shell resolves every drop never reads the drag pasteboard", async () => {
+		const target = fakeWindow();
+		let reads = 0;
+		const bridge = createNativeDropBridge(
+			target,
+			async () => {
+				reads += 1;
+				return ["/tmp/a"];
+			},
+			() => () => {},
+			{ stagingDirectory: "/Users/me/.thinkrail/drop-staging" },
+		);
+		target.fire("drop", { isTrusted: true, dataTransfer: transfer({}, ["a"]) });
+		await expect(bridge.readDroppedPaths()).resolves.toEqual([]);
+		expect(reads).toBe(0);
+		expect(target.listeners).toEqual([]);
+		expect(bridge.nativeFileDrops).toEqual({
+			stagingDirectory: "/Users/me/.thinkrail/drop-staging",
+		});
+		expect(Object.isFrozen(bridge.nativeFileDrops)).toBe(true);
+		expect(typeof bridge.subscribeFileDrops).toBe("function");
+	});
+
+	test("a bridge without native drops keeps the pasteboard read and has no staging folder", () => {
+		const { bridge } = setup();
+		expect(bridge.nativeFileDrops).toBeUndefined();
+	});
+
+	test("the staging folder reaches the preload as an absolute path or not at all", () => {
+		const source = injectNativeFileDrops("void 0;", { stagingDirectory: "/s </script>" });
+		expect(source).toContain(JSON.stringify(NATIVE_FILE_DROPS_GLOBAL));
+		expect(source).not.toContain("</script>");
+		expect(source.endsWith("void 0;")).toBe(true);
+		expect(readNativeFileDrops({ stagingDirectory: "/s" })).toEqual({ stagingDirectory: "/s" });
+		for (const value of [
+			undefined,
+			null,
+			"/s",
+			{},
+			{ stagingDirectory: "s" },
+			{ stagingDirectory: 1 },
+		]) {
+			expect(readNativeFileDrops(value)).toBeNull();
+		}
 	});
 });
 

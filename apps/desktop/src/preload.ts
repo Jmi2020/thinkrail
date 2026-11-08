@@ -22,6 +22,8 @@ import {
 	DROP_PROBE_GLOBAL,
 	installDropProbe,
 	NATIVE_DROP_GLOBAL,
+	NATIVE_FILE_DROPS_GLOBAL,
+	readNativeFileDrops,
 } from "./nativeDrop";
 import {
 	createPageZoomBridge,
@@ -205,6 +207,7 @@ Object.defineProperty(globals, NATIVE_DROP_GLOBAL, {
 			fileDropListeners.add(listener);
 			return () => fileDropListeners.delete(listener);
 		},
+		readNativeFileDrops(takePreloadGlobal(NATIVE_FILE_DROPS_GLOBAL)),
 	),
 	writable: false,
 	configurable: false,

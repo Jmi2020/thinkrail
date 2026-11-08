@@ -31,8 +31,8 @@ engine architecture.
   for release identity, its Windows file identity and the early `resolveShellEnv()` start; `contracts`
   for compatibility/native-bridge types and the shared `createQuitConfirmation` rule; the completed built
   web artifact; Electrobun `2.0.8` and its generated SDK; build-only `resedit` to close the Electrobun 2.0.8
-  Windows executable-identity gap (below); on Linux, an opt-in patched Electrobun devkit for native file drops
-  (`native-patches/`, below); shared's native icon set as build input; Bun/Node.
+  Windows executable-identity gap (below); on Linux and macOS, an opt-in patched Electrobun devkit for native file
+  drops (`native-patches/`, below); shared's native icon set as build input; Bun/Node.
 - **Forbidden:** spawning the CLI or a second engine process; implementing ordinary product feature or
   agent/domain logic; importing web source at runtime; introducing a desktop-only wire or UI state model;
   storing one active location on the backend; or bundling CEF without a new acceptance failure that
@@ -375,7 +375,8 @@ Cocoa still exposes `Files` and named `File` objects. WebKitGTK and WPE stopped 
 (CVE-2025-13947, 303828@main: off Cocoa `allowsFileAccess()` is false until webkit.org/b/271957), leaving only a
 `text/uri-list` type that reads empty.
 
-macOS recovers the paths from the drag pasteboard, which AppKit keeps until the next drag starts. The preload
+A stock macOS build recovers the paths from the drag pasteboard, which AppKit keeps until the next drag starts; a
+patched build gets them from the webview instead (below) and skips everything in this paragraph and the next. The preload
 exposes the frozen non-enumerable `__THINKRAIL_NATIVE_DROP__` `NativeDropBridge` ([[module-contracts]]) on every
 desktop platform. Its one action is payload-free `readDroppedPaths()`, served by the `readDroppedPaths` request
 (`dragPasteboard.ts`). That request runs one fixed, argv-only `/usr/bin/osascript -l JavaScript` script: it reads the
@@ -422,7 +423,7 @@ claims the drop, so WebKit, the page's `drop` event and text, link and in-app dr
 - When that drag drops, the wrapper reports `{ paths, skipped, truncated, x, y }` if it found a path or a skipped
   entry. The point is the widget's logical drop point divided by the page zoom, rounded: CSS pixels in the webview's
   viewport.
-- The report goes through its own Linux-only native callback, `setWebviewFileDropHandler`. The patched Bun SDK
+- The report goes through its own native callback, `setWebviewFileDropHandler`. The patched Bun SDK
   registers that callback and emits the `file-drop` webview event from it. The shared webview event handler is not
   used, because page script can post any event name to it:
   - through `__electrobunEventBridge` and `__electrobunInternalBridge`;
@@ -434,7 +435,60 @@ claims the drop, so WebKit, the page's `drop` event and text, link and in-app dr
   after `drag-drop`, if at all; the wrapper keeps it until the next drag's list or drop releases it. WebKit's own drop
   of that gesture is unaffected.
 
-Main listens on `file-drop-<webview id>` on every platform; only a patched Linux build emits it. `nativeDrop.ts`
+**macOS: the same `file-drop` event, and file promises (patched Electrobun).** Dragging the floating screenshot
+thumbnail (Cmd+Shift+4) onto a terminal did nothing. A bare-WKWebView spike showed why:
+- A Finder file drag gives the page `dragenter`/`dragover` with `types: ["Files"]` and then a `drop` whose `files`
+  hold the bytes, never the path.
+- The thumbnail drag gives the page the same `dragenter`/`dragover` (`effectAllowed: "copyMove"`), but no `drop`
+  and no `dragleave`, whatever `dropEffect` the page sets. `screencaptureui` writes a file **promise**
+  (`com.apple.NSFilePromiseItemMetaData`, a suggested name such as `Screenshot 2026-11-08 at 9.14.26 AM.png` with
+  U+202F before `AM`, `public.png` as the promised type and bytes) plus a `public.file-url` into a TCC-protected
+  `NSIRD_screencaptureui_*` folder no other process can read, and clears the drag pasteboard when the drag ends.
+  WebKit's `performDragOperation:` receives such promises itself (`handleLegacyFilesPromisePasteboard`) and only
+  delivers the drop once their count matches, so the page never sees it.
+
+So no post-drop pasteboard read can catch it; only the drop target can. `native-patches/electrobun-2.0.8-macos-file-drop.patch`,
+applied after the Linux patch, makes the system webview an `ElectrobunFileDropWebView`, a subclass of Electrobun's own
+`ElectrobunWebView` (`window_input.h`: first click and mirror repair) that overrides only `performDragOperation:`:
+- A drag whose `draggingSource` is in this process (the Files-tree drag, text and link drags inside the page) goes to
+  WebKit whole, as does every drop while no file-drop handler is registered.
+- `collectDraggedFiles` (the patch's `file_drop_mac.h`) reads the drag pasteboard in item order with
+  `readObjectsForClasses:@[NSFilePromiseReceiver, NSURL]` and `NSPasteboardURLReadingFileURLsOnlyKey`, so links and
+  text are not files, and an item that both promises a file and names a file URL, like the thumbnail, is received as
+  the promise. File URLs give their `filePathURL` path at once; one with none counts as skipped.
+- A drop without promises is performed by WebKit as before (the page's own `drop` still fires for Finder files),
+  then reported if it held a file.
+- A drop with promises is taken from WebKit: the patch calls WebKit's `draggingExited:`, so the page gets the
+  `dragleave` it never got, and receives every promise into its own `<staging>/<drop uuid>/<slot>/` folder (`0700`).
+  The `FileDropCollector` (shared `file_drop.h`) keeps each received file at its promise's place in the drag. The
+  drop is reported once every promised file has settled, or after 20 s; a promise that fails, or a file still
+  pending then, counts as skipped, and a late file stays in staging. The staging root is whatever the app passes
+  to `setWebviewFilePromiseDirectory`; without one, promises stay WebKit's.
+- More than 256 files is reported as truncated at once, and a drop with promises then receives nothing and fails,
+  so the thumbnail is not consumed.
+- The point is the view point, `y` flipped when the view is not flipped, divided by `pageZoom`, rounded: CSS
+  pixels, as on Linux. The report goes through the same native-only `setWebviewFileDropHandler` callback, which the
+  patched SDK now registers on Linux and macOS through one typed accessor (`getFileDropNativeWrapperSymbols`); its
+  `file-drop-channel.test.ts` also pins that the macOS drop path calls no webview event handler.
+
+Main asks the SDK for **`BrowserView.setFilePromiseDirectory`**, which only the patched SDK has.
+`readFilePromiseSdk` (`fileDropStaging.ts`) reads it off `BrowserView` without a type the stock SDK lacks, and
+`enableNativeFileDrops` turns native drops on only on macOS when that setter exists and accepts the staging folder:
+`<data dir>/drop-staging` (the embedded host's `dropStagingDir()`, [[submodule-server-fs]]), created `0700` and
+passed as its `realpath`. Then:
+- main injects `__THINKRAIL_NATIVE_FILE_DROPS__ = { stagingDirectory }` into the preload, whose bridge exposes it as
+  `NativeDropBridge.nativeFileDrops` and drops the drag-pasteboard gate: `readDroppedPaths` answers `[]` there and in
+  main, so osascript never runs;
+- the web leaves every DOM file drop to the native push, so a Finder drop, which reaches the page both ways, is
+  inserted once ([[submodule-web-panels]]);
+- the web asks the host to move a path under the staging folder into the workspace's `.thinkrail-drops/` before
+  inserting it (`fs.adoptDroppedFiles`); Finder paths are inserted as they are.
+
+On a stock SDK, on Linux and on Windows, nothing changes and macOS keeps the drag-pasteboard read. At every start,
+on every platform, main removes staging entries whose `lstat` mtime is more than a day old (`pruneDropStaging`):
+drops no view claimed, and late files.
+
+Main listens on `file-drop-<webview id>` on every platform; only a patched Linux or macOS build emits it. `nativeDrop.ts`
 (`createFileDropForwarder`, `readFileDropDetail`) checks the shape: an array of absolute POSIX paths (strings starting
 with `/`), a non-negative integer `skipped`, a boolean `truncated` and finite coordinates. A drop that was `truncated`
 or holds more than `MAX_DROPPED_PATHS` (256, [[module-contracts]]) paths goes out as `tooMany` with no paths. It
@@ -464,9 +518,28 @@ GTK 3, Ayatana AppIndicator and PipeWire development packages:
 3. Build with `HUTCH_ELECTROBUN_DEVKIT_ROOT=<printed dir> bun run desktop:build`. That variable is Hutch's local
    devkit override, and Hutch re-projects `.hutch/devkit` from it.
 
-Only the GTK-only wrapper is rebuilt, so the devkit supports only `bundleCEF: false`. It keeps the release
+On macOS (arm64, with Xcode and CMake), `native-patches/build-macos-devkit.sh <work-dir>` does the same for
+`libNativeWrapper.dylib` after one normal build:
+- it applies both patches to the pinned checkout;
+- it fetches the CEF minimal distribution (published SHA-1 pinned) and the electrobun-dawn headers (SHA-256 pinned),
+  cached by digest, and builds `libcef_dll_wrapper.a` with `build.ts`'s CMake arguments (`make -j4`), cached by
+  digest, architecture and deployment target, since the macOS wrapper links it in;
+- it compiles and links the wrapper with `build.ts`'s flags and link line against the release `libasar.dylib`, runs
+  the patch's native tests (the shared collector, and real-pasteboard reads in `file_drop_mac.test.mm`), and writes
+  the devkit copy.
+
+`build-macos-devkit.sh <work-dir> --stock` builds without the patches and compares with the release library. It
+fails unless every exported symbol outside libc++'s own template instantiations matches. Those carry the libc++
+version in their mangled names: the 2.0.5 release was built with the macOS 14.5 SDK (libc++ 17), this machine has
+27.2 (libc++ 22), and there the linked libraries matched too and the size was within 0.2%. The port to 2.0.8 (whose
+release uses the 26.5 SDK and adds `-framework Carbon` to the link line) has not been built or compared yet. The
+patched SDK's macOS `dlopen` table
+requires `setWebviewFileDropHandler` and `setWebviewFilePromiseDirectory`, so the patched SDK and library ship
+together in that devkit. CEF views keep CEF's own drop handling.
+
+Only the GTK-only wrapper is rebuilt, so the Linux devkit supports only `bundleCEF: false`. It keeps the release
 `libNativeWrapper_cef.so`, which lacks `setWebviewFileDropHandler`, and the patched SDK's Linux `dlopen` table
-requires that export, so a CEF build against this devkit would fail to load the wrapper. macOS and Windows builds are
+requires that export, so a CEF build against this devkit would fail to load the wrapper. Windows builds are
 unchanged, and a Linux build without the override never emits `file-drop`, so its Nautilus drops do nothing.
 
 **Drop probe.** `THINKRAIL_DESKTOP_DROP_PROBE_FILE` (ignored by the neutral e2e host) is the manual spike seam: main
@@ -479,9 +552,11 @@ read records each osascript run's `changeCount` and paths, or its error code. Th
 never file contents or dragged text, and writes only where the variable points.
 
 Removal gates:
-- Once an Electrobun release emits `file-drop`, pin it and delete `native-patches/`.
-- Once Electrobun hands macOS drop paths over too (a dragging-destination override on `WKWebView`), the
-  drag-pasteboard read, its gate and the probe go.
+- Once an Electrobun release emits `file-drop` on Linux and macOS and receives file promises, pin it and delete
+  `native-patches/`.
+- The dragging-destination override on `WKWebView` now exists in the macOS patch. Once a pinned Electrobun release
+  ships it, the drag-pasteboard read (`dragPasteboard.ts`, `readDroppedPaths`), its preload gate and the probe go,
+  and so does the stock-macOS branch of the web's DOM file-drop read.
 
 ## Native window chrome
 
@@ -926,6 +1001,6 @@ release checks described in [[module-ci-release]].
 ## Deferred
 
 Shared/remote backend profiles, profile selection, multi-window routing, Windows/Linux URL-scheme
-registration, and CEF. Removing Electrobun workarounds, the Linux `file-drop` patch among them once
-Electrobun ships the event, follows [[electrobun-compatibility]]. The update feed publication described
+registration, and CEF. Removing Electrobun workarounds, the Linux and macOS `file-drop` patches among
+them once Electrobun ships the event, follows [[electrobun-compatibility]]. The update feed publication described
 above remains release-owned.
