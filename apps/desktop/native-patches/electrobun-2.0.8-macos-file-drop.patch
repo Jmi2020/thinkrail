@@ -1,0 +1,976 @@
+From ab9e9c712151fd02d914293397d50f025726874c Mon Sep 17 00:00:00 2001
+From: Jmi2020 <astorga216@gmail.com>
+Date: Sun, 8 Nov 2026 09:47:12 -0800
+Subject: [PATCH] Report native file drops from the macOS system webview
+
+WKWebView gives the page no path for a file dropped from another
+application, and it receives a drag's file promises (the screenshot
+thumbnail, Photos, Mail attachments) into its own temporary folder
+without ever delivering that drop to the page. The macOS system webview
+is now an ElectrobunFileDropWebView, a subclass of Electrobun's own
+ElectrobunWebView (window_input.h) whose performDragOperation: reports
+such a drop as `file-drop`, through the same native-only
+setWebviewFileDropHandler callback as on Linux:
+
+- Local file URLs are reported at once, in drag order, and WebKit still
+  performs the drop, so the page's own `drop`, text and link drops are
+  unchanged. Drags that start inside the app are left to WebKit whole.
+- When the app sets a directory with setWebviewFilePromiseDirectory
+  (BrowserView.setFilePromiseDirectory in the Bun SDK), file promises
+  are received into a new folder per drop, one subfolder per promise,
+  and the drop is reported once every promised file has arrived or 20
+  seconds have passed; failed and late files count as `skipped`. An item
+  that promises a file is received even when it also names a file URL,
+  since a screenshot thumbnail names one in a folder other processes
+  cannot read. WebKit is told the drag exited, so the page sees
+  `dragleave`. Without a directory, promises stay WebKit's.
+- The drop point is the view point, y flipped, divided by the page zoom.
+
+The Bun SDK registers the file-drop callback on Linux and macOS through
+one accessor. New native tests cover the shared collector and, on macOS,
+reading real pasteboards (file URLs, promises, links, a promise that also
+names a file, the 256-file limit).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../docs/electrobun/apis/browser-view.mdx     |  26 ++-
+ .../content/docs/electrobun/apis/events.mdx   |   4 +-
+ package/scripts/test-file-drop-native.js      |  33 +++-
+ package/src/native/macos/file_drop_mac.h      |  59 ++++++
+ .../src/native/macos/file_drop_mac.test.mm    | 145 +++++++++++++++
+ package/src/native/macos/nativeWrapper.mm     | 175 +++++++++++++++++-
+ package/src/native/shared/file_drop.h         |  89 +++++++++
+ package/src/native/shared/file_drop_test.cpp  |  57 ++++++
+ package/src/sdks/main/core/BrowserView.ts     |  10 +-
+ package/src/sdks/main/proc/native.ts          |  35 +++-
+ package/src/shared/file-drop-channel.test.ts  |  24 +++
+ .../src/shared/native-symbol-contract.test.ts |  33 ++--
+ 12 files changed, 650 insertions(+), 40 deletions(-)
+ create mode 100644 package/src/native/macos/file_drop_mac.h
+ create mode 100644 package/src/native/macos/file_drop_mac.test.mm
+
+diff --git a/docs/src/content/docs/electrobun/apis/browser-view.mdx b/docs/src/content/docs/electrobun/apis/browser-view.mdx
+index 8af0b77..c1361a2 100644
+--- a/docs/src/content/docs/electrobun/apis/browser-view.mdx
++++ b/docs/src/content/docs/electrobun/apis/browser-view.mdx
+@@ -343,15 +343,31 @@ Supported instance event names are `will-navigate`, `did-navigate`,
+ 
+ ### File drops
+ 
+-WebKitGTK does not give the page the paths of files dropped from another
+-application. On Linux, the system webview reports them as `file-drop`:
++WebKit does not give the page the paths of files dropped from another
++application. On Linux and macOS, the system webview reports them as
++`file-drop`:
+ 
+ - `paths`: the local paths of the dropped files, at most 256;
+ - `truncated`: `true` when the drop held more local files than that;
+-- `skipped`: how many dropped `file:` URIs named no local path (another host,
+-  a name that is not UTF-8);
++- `skipped`: how many dropped files named no local path (on Linux a `file:` URI
++  of another host or with a name that is not UTF-8; on macOS a file promise
++  that failed or was not received within 20 seconds);
+ - `x`, `y`: the drop point in CSS pixels relative to the webview.
+ 
++On macOS some applications drop a file promise instead of a file: the
++screenshot thumbnail, Photos, Mail attachments. WKWebView receives those itself
++and never delivers the drop to the page. Give the app a directory for them, and
++the system webview receives each promise into a new folder there and reports
++the received paths once every promised file has arrived:
++
++```ts
++BrowserView.setFilePromiseDirectory(join(Utils.paths.userData, "drops"));
++```
++
++It returns `false` where file promises are not supported. Without a directory,
++file promises are left to WebKit. The app owns the received files: move them
++somewhere useful and remove what it no longer needs.
++
+ Links and other non-`file:` URIs are ignored, and drags that start inside the
+ app are not reported. The wrapper delivers `file-drop` through its own native
+ callback, not the webview event channel that page script can also post to, so
+@@ -374,7 +390,7 @@ win.webview.on("file-drop", (event) => {
+ });
+ ```
+ 
+-`file-drop` is currently emitted only by the Linux system webview.
++`file-drop` is currently emitted only by the Linux and macOS system webviews.
+ 
+ ## Typed RPC
+ 
+diff --git a/docs/src/content/docs/electrobun/apis/events.mdx b/docs/src/content/docs/electrobun/apis/events.mdx
+index 3ca183f..db15e20 100644
+--- a/docs/src/content/docs/electrobun/apis/events.mdx
++++ b/docs/src/content/docs/electrobun/apis/events.mdx
+@@ -235,8 +235,8 @@ the internal last-window shutdown logic.
+ Current webview event names are `will-navigate`, `did-navigate`,
+ `did-navigate-in-page`, `did-commit-navigation`, `dom-ready`,
+ `new-window-open`, `host-message`, `download-started`, `download-progress`,
+-`download-completed`, `download-failed`, and `file-drop` (Linux system webview
+-only; see [BrowserView](/electrobun/apis/browser-view/#file-drops)).
++`download-completed`, `download-failed`, and `file-drop` (Linux and macOS
++system webviews only; see [BrowserView](/electrobun/apis/browser-view/#file-drops)).
+ 
+ The `BrowserView.on()` typed surface currently includes navigation, readiness,
+ and download events. `<electrobun-webview>` exposes its browser-side event
+diff --git a/package/scripts/test-file-drop-native.js b/package/scripts/test-file-drop-native.js
+index 9c1d1f9..eb854f5 100644
+--- a/package/scripts/test-file-drop-native.js
++++ b/package/scripts/test-file-drop-native.js
+@@ -44,12 +44,10 @@ function removeTemporaryDirectory(directory) {
+ 	}
+ }
+ 
+-try {
+-	const compile = spawnSync(
+-		zig,
+-		["c++", "-std=c++20", source, "-o", binary],
+-		{ stdio: "inherit" },
+-	);
++function compileAndRun(command, args, output) {
++	const compile = spawnSync(command, [...args, "-o", output], {
++		stdio: "inherit",
++	});
+ 	if (compile.error) throw compile.error;
+ 	if (compile.status !== 0) {
+ 		throw new Error(
+@@ -57,11 +55,32 @@ try {
+ 		);
+ 	}
+ 
+-	const test = spawnSync(binary, [], { stdio: "inherit" });
++	const test = spawnSync(output, [], { stdio: "inherit" });
+ 	if (test.error) throw test.error;
+ 	if (test.status !== 0) {
+ 		throw new Error(`File drop native test exited with ${test.status ?? 1}`);
+ 	}
++}
++
++try {
++	compileAndRun(zig, ["c++", "-std=c++20", source], binary);
++	// The macOS half reads real pasteboards, so it needs AppKit from the SDK.
++	if (process.platform === "darwin") {
++		const native = join(packageRoot, "src", "native");
++		compileAndRun(
++			"xcrun",
++			[
++				"clang++",
++				"-std=c++20",
++				"-fobjc-arc",
++				`-I${native}`,
++				"-framework",
++				"Cocoa",
++				join(native, "macos", "file_drop_mac.test.mm"),
++			],
++			join(temporaryDirectory, "file-drop-mac-test"),
++		);
++	}
+ } finally {
+ 	removeTemporaryDirectory(temporaryDirectory);
+ }
+diff --git a/package/src/native/macos/file_drop_mac.h b/package/src/native/macos/file_drop_mac.h
+new file mode 100644
+index 0000000..3debcfd
+--- /dev/null
++++ b/package/src/native/macos/file_drop_mac.h
+@@ -0,0 +1,59 @@
++// Reads the files of a drag from another application on the macOS system
++// webview: local file URLs, and file promises still to be received.
++
++#ifndef ELECTROBUN_FILE_DROP_MAC_H
++#define ELECTROBUN_FILE_DROP_MAC_H
++
++#import <Cocoa/Cocoa.h>
++
++#include <algorithm>
++#include <cstddef>
++#include <vector>
++
++#include "../shared/file_drop.h"
++
++namespace electrobun {
++
++struct PromisedFile {
++    NSFilePromiseReceiver* receiver;
++    std::size_t slot;
++};
++
++// Items are read in drag order. An item that promises a file is received as a
++// promise even when it also names a file URL: a screenshot thumbnail names one
++// in a folder other processes cannot read. Without `withPromises`, promises
++// are left out entirely. Links and other non-file URLs are not files.
++inline std::vector<PromisedFile> collectDraggedFiles(NSPasteboard* pasteboard,
++                                                     FileDropCollector& collector,
++                                                     bool withPromises) {
++    std::vector<PromisedFile> promised;
++    NSArray* items = [pasteboard
++        readObjectsForClasses:@[ NSFilePromiseReceiver.class, NSURL.class ]
++                      options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
++    for (id item in items) {
++        if ([item isKindOfClass:NSFilePromiseReceiver.class]) {
++            if (!withPromises) {
++                continue;
++            }
++            NSFilePromiseReceiver* receiver = item;
++            const std::optional<std::size_t> slot = collector.addPromise(
++                std::max<std::size_t>(receiver.fileTypes.count, 1));
++            if (!slot) {
++                break;
++            }
++            promised.push_back({receiver, *slot});
++        } else if ([item isKindOfClass:NSURL.class]) {
++            NSString* path = [(NSURL*)item filePathURL].path;
++            if (path.length == 0) {
++                collector.skip();
++            } else if (!collector.addPath(path.UTF8String)) {
++                break;
++            }
++        }
++    }
++    return promised;
++}
++
++} // namespace electrobun
++
++#endif // ELECTROBUN_FILE_DROP_MAC_H
+diff --git a/package/src/native/macos/file_drop_mac.test.mm b/package/src/native/macos/file_drop_mac.test.mm
+new file mode 100644
+index 0000000..478c69e
+--- /dev/null
++++ b/package/src/native/macos/file_drop_mac.test.mm
+@@ -0,0 +1,145 @@
++#import <Cocoa/Cocoa.h>
++
++#include <cstdio>
++#include <string>
++#include <vector>
++
++#include "file_drop_mac.h"
++
++static int failures = 0;
++
++#define CHECK(condition, message) \
++    do { \
++        if (!(condition)) { \
++            std::fprintf(stderr, "FAIL: %s\n", message); \
++            ++failures; \
++        } \
++    } while (false)
++
++@interface FileDropTestPromise : NSObject <NSFilePromiseProviderDelegate>
++@end
++
++@implementation FileDropTestPromise
++- (NSString*)filePromiseProvider:(NSFilePromiseProvider*)provider fileNameForType:(NSString*)fileType
++{
++    (void)provider;
++    (void)fileType;
++    return @"Screenshot\u202F1.png";
++}
++
++- (void)filePromiseProvider:(NSFilePromiseProvider*)provider
++          writePromiseToURL:(NSURL*)url
++          completionHandler:(void (^)(NSError*))completionHandler
++{
++    (void)provider;
++    (void)url;
++    completionHandler(nil);
++}
++@end
++
++static NSPasteboardItem* promiseNamingAFile(NSPasteboard* scratch, id<NSPasteboardWriting> provider, NSString* path)
++{
++    [scratch clearContents];
++    [scratch writeObjects:@[ provider ]];
++    NSPasteboardItem* source = scratch.pasteboardItems.firstObject;
++    NSPasteboardItem* item = [NSPasteboardItem new];
++    for (NSPasteboardType type in source.types) {
++        NSData* data = [source dataForType:type];
++        if (data) {
++            [item setData:data forType:type];
++        }
++    }
++    [item setString:[NSURL fileURLWithPath:path].absoluteString forType:NSPasteboardTypeFileURL];
++    return item;
++}
++
++static std::vector<std::string> pathsOf(const electrobun::FileDropCollector& collector)
++{
++    return collector.finish().paths;
++}
++
++int main()
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSPasteboard* pasteboard = [NSPasteboard pasteboardWithUniqueName];
++        NSPasteboard* scratch = [NSPasteboard pasteboardWithUniqueName];
++        FileDropTestPromise* delegate = [FileDropTestPromise new];
++        NSFilePromiseProvider* provider = [[NSFilePromiseProvider alloc] initWithFileType:@"public.png"
++                                                                                delegate:delegate];
++        NSFilePromiseProvider* thumbnail = [[NSFilePromiseProvider alloc] initWithFileType:@"public.png"
++                                                                                 delegate:delegate];
++        NSPasteboardItem* screenshot =
++            promiseNamingAFile(scratch, thumbnail, @"/private/var/folders/x/NSIRD_screencaptureui_1/shot.png");
++
++        [pasteboard clearContents];
++        [pasteboard writeObjects:@[
++            [NSURL fileURLWithPath:@"/tmp/a b.txt"],
++            provider,
++            [NSURL URLWithString:@"https://example.com/link"],
++            screenshot,
++            [NSURL fileURLWithPath:@"/tmp/Screenshot\u202FAM.png"],
++        ]];
++
++        {
++            electrobun::FileDropCollector collector;
++            const std::vector<electrobun::PromisedFile> promised =
++                electrobun::collectDraggedFiles(pasteboard, collector, true);
++            CHECK(promised.size() == 2, "both promises are received, the thumbnail's file URL is not");
++            CHECK(promised.size() == 2 && promised[0].slot == 1 && promised[1].slot == 2,
++                  "promises keep their place in the drag");
++            CHECK(promised.size() == 2 && promised[0].receiver.fileTypes.count == 1,
++                  "a promise reports its file type");
++            CHECK((pathsOf(collector) == std::vector<std::string>{
++                       "/tmp/a b.txt", "/tmp/Screenshot\xe2\x80\xaf" "AM.png"}),
++                  "local files are read at once, links are ignored");
++            CHECK(collector.finish().skipped == 2, "unreceived promises count as skipped");
++            CHECK(promised.size() == 2 && collector.settle(promised[0].slot, std::string("/staging/1/x.png")) == false,
++                  "one promise still pending");
++            CHECK(promised.size() == 2 && collector.settle(promised[1].slot, std::nullopt),
++                  "the last promise settles the drop");
++            CHECK((pathsOf(collector) == std::vector<std::string>{
++                       "/tmp/a b.txt", "/staging/1/x.png", "/tmp/Screenshot\xe2\x80\xaf" "AM.png"}),
++                  "received files take their promise's place");
++        }
++
++        {
++            electrobun::FileDropCollector collector;
++            CHECK(electrobun::collectDraggedFiles(pasteboard, collector, false).empty(),
++                  "without a promise directory no promise is taken");
++            CHECK(collector.finish().skipped == 0, "promises left to WebKit are not counted");
++            CHECK(pathsOf(collector).size() == 2, "local files are still read");
++        }
++
++        {
++            [pasteboard clearContents];
++            [pasteboard writeObjects:@[ [NSURL URLWithString:@"https://example.com/"] ]];
++            [pasteboard setString:@"plain text" forType:NSPasteboardTypeString];
++            electrobun::FileDropCollector collector;
++            CHECK(electrobun::collectDraggedFiles(pasteboard, collector, true).empty(), "a link drag has no promise");
++            CHECK(collector.empty(), "a link drag has no file");
++        }
++
++        {
++            NSMutableArray* urls = [NSMutableArray array];
++            for (std::size_t index = 0; index < electrobun::kFileDropMaxPaths + 1; ++index) {
++                [urls addObject:[NSURL fileURLWithPath:[NSString stringWithFormat:@"/tmp/%zu", index]]];
++            }
++            [urls addObject:provider];
++            [pasteboard clearContents];
++            [pasteboard writeObjects:urls];
++            electrobun::FileDropCollector collector;
++            CHECK(electrobun::collectDraggedFiles(pasteboard, collector, true).empty(),
++                  "nothing past the limit is received");
++            CHECK(collector.truncated(), "a drop over the limit is truncated");
++            CHECK(pathsOf(collector).size() == electrobun::kFileDropMaxPaths, "the drop stops at the limit");
++        }
++
++        [pasteboard releaseGlobally];
++        [scratch releaseGlobally];
++    }
++    if (failures == 0) {
++        std::printf("file_drop_mac tests passed\n");
++    }
++    return failures == 0 ? 0 : 1;
++}
+diff --git a/package/src/native/macos/nativeWrapper.mm b/package/src/native/macos/nativeWrapper.mm
+index dbfa9ea..1d611a9 100644
+--- a/package/src/native/macos/nativeWrapper.mm
++++ b/package/src/native/macos/nativeWrapper.mm
+@@ -92,6 +92,7 @@ static bool wgpuDebugEnabled() {
+ #include "../shared/dialog_paths.h"
+ #include "../shared/download_event.h"
+ #include "../shared/ffi_helpers.h"
++#include "../shared/file_drop.h"
+ #include "../shared/glob_match.h"
+ #include "../shared/mime_types.h"
+ #include "../shared/navigation_rules.h"
+@@ -103,6 +104,7 @@ static bool wgpuDebugEnabled() {
+ #include "../shared/thread_safe_map.h"
+ #include "../shared/views_url.h"
+ #include "../shared/webview_storage.h"
++#include "file_drop_mac.h"
+ 
+ using namespace electrobun;
+ 
+@@ -2775,6 +2777,159 @@ static void schedulePendingResizeDrain() {
+ 
+ // ----------------------- WKWebViewImpl -----------------------
+ 
++// External file drops go to their own callback, set by setWebviewFileDropHandler,
++// because page script can feed arbitrary names into the webview event handler.
++typedef void (*WebviewFileDropHandler)(uint32_t webviewId, const char *detail);
++static std::atomic<WebviewFileDropHandler> g_webviewFileDropHandler{nullptr};
++static std::mutex g_filePromiseDirectoryMutex;
++static NSString *g_filePromiseDirectory = nil;
++static const int64_t kFilePromiseTimeoutSeconds = 20;
++
++static void reportWebviewFileDrop(uint32_t webviewId,
++                                  const electrobun::FileDrop &drop, long x,
++                                  long y) {
++  WebviewFileDropHandler handler = g_webviewFileDropHandler.load();
++  if (handler) {
++    std::string detail = electrobun::serializeFileDropEvent(drop, x, y);
++    handler(webviewId, strdup(detail.c_str()));
++  }
++}
++
++// A new directory for one drop's promised files, or nil when the app set none.
++static NSURL *newFilePromiseDropDirectory() {
++  NSString *root = nil;
++  {
++    std::lock_guard<std::mutex> lock(g_filePromiseDirectoryMutex);
++    root = g_filePromiseDirectory;
++  }
++  if (!root) {
++    return nil;
++  }
++  return [NSURL fileURLWithPath:[root stringByAppendingPathComponent:
++                                          NSUUID.UUID.UUIDString]
++                    isDirectory:YES];
++}
++
++// Receives each promise into its own `<directory>/<slot>/` and reports the
++// drop once every promised file settled or the timeout passed; files that are
++// still pending then count as skipped.
++static void receiveFilePromises(
++    std::vector<electrobun::PromisedFile> promised,
++    electrobun::FileDropCollector collector, NSURL *directory,
++    uint32_t webviewId, long x, long y) {
++  struct State {
++    electrobun::FileDropCollector collector;
++    std::vector<electrobun::PromisedFile> promised;
++    NSOperationQueue *operations;
++    bool reported = false;
++  };
++  auto state = std::make_shared<State>();
++  state->collector = std::move(collector);
++  state->promised = std::move(promised);
++  state->operations = [[NSOperationQueue alloc] init];
++  dispatch_queue_t queue = dispatch_queue_create(
++      "electrobun.file-promise-drop", DISPATCH_QUEUE_SERIAL);
++  void (^report)(void) = ^{
++    if (state->reported) {
++      return;
++    }
++    state->reported = true;
++    electrobun::FileDrop drop = state->collector.finish();
++    reportWebviewFileDrop(webviewId, drop, x, y);
++  };
++  for (const electrobun::PromisedFile &file : state->promised) {
++    const std::size_t slot = file.slot;
++    void (^fail)(void) = ^{
++      dispatch_async(queue, ^{
++        if (!state->reported && state->collector.fail(slot)) {
++          report();
++        }
++      });
++    };
++    NSURL *destination = [directory
++        URLByAppendingPathComponent:[NSString stringWithFormat:@"%zu", slot]
++                        isDirectory:YES];
++    if (![NSFileManager.defaultManager createDirectoryAtURL:destination
++                                withIntermediateDirectories:YES
++                                                 attributes:@{
++                                                   NSFilePosixPermissions :
++                                                       @0700
++                                                 }
++                                                      error:nil]) {
++      fail();
++      continue;
++    }
++    @try {
++      [file.receiver
++          receivePromisedFilesAtDestination:destination
++                                    options:@{}
++                             operationQueue:state->operations
++                                     reader:^(NSURL *fileURL,
++                                              NSError *errorOrNil) {
++                                       std::optional<std::string> path;
++                                       if (!errorOrNil &&
++                                           fileURL.path.length > 0) {
++                                         path = fileURL.path.UTF8String;
++                                       }
++                                       dispatch_async(queue, ^{
++                                         if (!state->reported &&
++                                             state->collector.settle(slot,
++                                                                     path)) {
++                                           report();
++                                         }
++                                       });
++                                     }];
++    } @catch (NSException *exception) {
++      fail();
++    }
++  }
++  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
++                               kFilePromiseTimeoutSeconds * NSEC_PER_SEC),
++                 queue, report);
++}
++
++// WebKit hands the page no file path, and it receives a drag's file promises
++// itself without ever delivering that drop. Report a drop from another
++// application here; everything else stays WebKit's. A subclass of
++// window_input.h's ElectrobunWebView, so its first-mouse and mirror repair stay.
++@interface ElectrobunFileDropWebView : ElectrobunWebView
++@property(nonatomic, assign) uint32_t webviewId;
++@end
++
++@implementation ElectrobunFileDropWebView
++- (BOOL)performDragOperation:(id<NSDraggingInfo>)draggingInfo {
++  if (!g_webviewFileDropHandler.load() || draggingInfo.draggingSource) {
++    return [super performDragOperation:draggingInfo];
++  }
++  NSURL *directory = newFilePromiseDropDirectory();
++  electrobun::FileDropCollector collector;
++  std::vector<electrobun::PromisedFile> promised =
++      electrobun::collectDraggedFiles(draggingInfo.draggingPasteboard,
++                                      collector, directory != nil);
++  const NSPoint point = [self convertPoint:draggingInfo.draggingLocation
++                                  fromView:nil];
++  const double zoom = self.pageZoom;
++  const long x = electrobun::fileDropCssPixel(point.x, zoom);
++  const long y = electrobun::fileDropCssPixel(
++      self.isFlipped ? point.y : NSHeight(self.bounds) - point.y, zoom);
++  if (promised.empty()) {
++    const BOOL performed = [super performDragOperation:draggingInfo];
++    if (!collector.empty()) {
++      reportWebviewFileDrop(self.webviewId, collector.finish(), x, y);
++    }
++    return performed;
++  }
++  [super draggingExited:draggingInfo];
++  if (collector.truncated()) {
++    reportWebviewFileDrop(self.webviewId, collector.finish(), x, y);
++    return NO;
++  }
++  receiveFilePromises(std::move(promised), std::move(collector), directory,
++                      self.webviewId, x, y);
++  return YES;
++}
++@end
++
+ @implementation WKWebViewImpl
+ 
+ - (BOOL)shouldSuppressMirrorMode {
+@@ -2841,8 +2996,11 @@ static void schedulePendingResizeDrain() {
+                             forURLScheme:@"appdata"];
+ 
+       // create WKWebView
+-      self.webView = [[ElectrobunWebView alloc] initWithFrame:frame
+-                                        configuration:configuration];
++      ElectrobunFileDropWebView *webView =
++          [[ElectrobunFileDropWebView alloc] initWithFrame:frame
++                                             configuration:configuration];
++      webView.webviewId = webviewId;
++      self.webView = webView;
+ 
+       // Only set transparent background for main window webviews
+       // (autoResize/fullscreen) Child webviews (OOPIFs) need a visible
+@@ -10421,6 +10579,19 @@ const char *getWebviewHTMLContent(uint32_t webviewId) {
+ using GlobalShortcutCallback = electrobun::MacGlobalShortcuts::Callback;
+ static electrobun::MacGlobalShortcuts g_globalShortcuts;
+ 
++// Set the callback for external file drops on system webviews
++extern "C" void setWebviewFileDropHandler(WebviewFileDropHandler handler) {
++  g_webviewFileDropHandler.store(handler);
++}
++
++// Where system webviews receive file promises dropped from another
++// application, one new directory per drop; without one they are left to WebKit
++extern "C" void setWebviewFilePromiseDirectory(const char *path) {
++  NSString *directory = path ? [NSString stringWithUTF8String:path] : nil;
++  std::lock_guard<std::mutex> lock(g_filePromiseDirectoryMutex);
++  g_filePromiseDirectory = directory.isAbsolutePath ? directory : nil;
++}
++
+ extern "C" void setGlobalShortcutCallback(GlobalShortcutCallback callback) {
+   g_globalShortcuts.setCallback(callback);
+ }
+diff --git a/package/src/native/shared/file_drop.h b/package/src/native/shared/file_drop.h
+index 2f6c33d..61fcc15 100644
+--- a/package/src/native/shared/file_drop.h
++++ b/package/src/native/shared/file_drop.h
+@@ -62,6 +62,95 @@ FileDrop collectFileDrop(const char* const* uris, LocalPath localPath) {
+     return drop;
+ }
+ 
++// Collects a drop whose files arrive partly later (macOS file promises): local
++// paths at once, promised files as each promise settles. Files keep the drop's
++// item order; at most kFileDropMaxPaths files, and a drop that would hold more
++// stops there (`truncated`).
++class FileDropCollector {
++public:
++    bool addPath(std::string path) {
++        if (!reserve(1)) {
++            return false;
++        }
++        slots_.push_back({{std::move(path)}, 0});
++        return true;
++    }
++
++    // Reserves `count` promised files; returns the promise's slot.
++    std::optional<std::size_t> addPromise(std::size_t count) {
++        if (count == 0 || !reserve(count)) {
++            return std::nullopt;
++        }
++        slots_.push_back({{}, count});
++        pending_ += count;
++        return slots_.size() - 1;
++    }
++
++    // An item that names no local file.
++    void skip() { ++skipped_; }
++
++    // Settles one promised file of `slot`: its received path, or nothing when
++    // it failed. True once no promised file is pending.
++    bool settle(std::size_t slot, std::optional<std::string> path) {
++        if (slot < slots_.size() && slots_[slot].pending > 0) {
++            --slots_[slot].pending;
++            --pending_;
++            if (path) {
++                slots_[slot].paths.push_back(std::move(*path));
++            } else {
++                ++skipped_;
++            }
++        }
++        return pending_ == 0;
++    }
++
++    // Counts every still-pending file of `slot` as skipped (the promise could
++    // not be received). True once no promised file is pending.
++    bool fail(std::size_t slot) {
++        if (slot < slots_.size()) {
++            skipped_ += slots_[slot].pending;
++            pending_ -= slots_[slot].pending;
++            slots_[slot].pending = 0;
++        }
++        return pending_ == 0;
++    }
++
++    bool truncated() const { return truncated_; }
++    bool empty() const { return slots_.empty() && skipped_ == 0; }
++
++    // The drop so far; promised files still pending count as skipped.
++    FileDrop finish() const {
++        FileDrop drop;
++        drop.skipped = skipped_ + pending_;
++        drop.truncated = truncated_;
++        for (const Slot& slot : slots_) {
++            drop.paths.insert(drop.paths.end(), slot.paths.begin(), slot.paths.end());
++        }
++        return drop;
++    }
++
++private:
++    struct Slot {
++        std::vector<std::string> paths;
++        std::size_t pending;
++    };
++
++    bool reserve(std::size_t count) {
++        if (truncated_ || count > kFileDropMaxPaths - files_) {
++            truncated_ = true;
++            return false;
++        }
++        files_ += count;
++        return true;
++    }
++
++    std::vector<Slot> slots_;
++    std::size_t files_ = 0;
++    std::size_t pending_ = 0;
++    std::size_t skipped_ = 0;
++    bool truncated_ = false;
++};
++
+ // Toolkit drop coordinates are logical (device-independent) pixels; page zoom
+ // scales CSS pixels on top of them.
+ inline long fileDropCssPixel(double logical, double pageZoom) {
+diff --git a/package/src/native/shared/file_drop_test.cpp b/package/src/native/shared/file_drop_test.cpp
+index c15f7bf..596a9b3 100644
+--- a/package/src/native/shared/file_drop_test.cpp
++++ b/package/src/native/shared/file_drop_test.cpp
+@@ -22,6 +22,7 @@ std::optional<std::string> localOnly(const char* uri) {
+ int main() {
+     using electrobun::collectFileDrop;
+     using electrobun::FileDrop;
++    using electrobun::FileDropCollector;
+     using electrobun::fileDropCssPixel;
+     using electrobun::kFileDropMaxPaths;
+     using electrobun::serializeFileDropEvent;
+@@ -79,6 +80,62 @@ int main() {
+         assert(resolved == kFileDropMaxPaths + 1);
+     }
+ 
++    {
++        FileDropCollector collector;
++        assert(collector.empty());
++        assert(collector.addPath("/tmp/first"));
++        const auto shot = collector.addPromise(1);
++        const auto pair = collector.addPromise(2);
++        collector.skip();
++        assert(collector.addPath("/tmp/last"));
++        assert(shot && pair && *shot != *pair);
++        assert(!collector.addPromise(0));
++        assert(!collector.empty() && !collector.truncated());
++
++        const FileDrop early = collector.finish();
++        assert((early.paths == std::vector<std::string>{"/tmp/first", "/tmp/last"}));
++        assert(early.skipped == 4 && !early.truncated);
++
++        assert(!collector.settle(*pair, std::string("/staging/1/b")));
++        assert(!collector.settle(*shot, std::string("/staging/0/Screenshot\xe2\x80\xaf" "1.png")));
++        assert(!collector.settle(99, std::string("/elsewhere")));
++        assert(collector.settle(*pair, std::nullopt));
++        assert(collector.settle(*shot, std::string("/staging/0/extra")));
++
++        const FileDrop drop = collector.finish();
++        assert((drop.paths == std::vector<std::string>{
++                    "/tmp/first", "/staging/0/Screenshot\xe2\x80\xaf" "1.png", "/staging/1/b", "/tmp/last"}));
++        assert(drop.skipped == 2 && !drop.truncated);
++    }
++
++    {
++        FileDropCollector collector;
++        const auto first = collector.addPromise(2);
++        const auto second = collector.addPromise(1);
++        assert(!collector.settle(*first, std::string("/staging/0/a")));
++        assert(!collector.fail(*first));
++        assert(!collector.fail(*first));
++        assert(collector.fail(*second));
++        assert(collector.fail(42));
++        const FileDrop drop = collector.finish();
++        assert((drop.paths == std::vector<std::string>{"/staging/0/a"}));
++        assert(drop.skipped == 2);
++    }
++
++    {
++        FileDropCollector collector;
++        for (std::size_t index = 0; index + 2 < kFileDropMaxPaths; ++index) {
++            assert(collector.addPath("/tmp/" + std::to_string(index)));
++        }
++        assert(collector.addPromise(1));
++        assert(!collector.addPromise(2));
++        assert(collector.truncated());
++        assert(!collector.addPath("/tmp/after"));
++        const FileDrop drop = collector.finish();
++        assert(drop.paths.size() == kFileDropMaxPaths - 2);
++        assert(drop.truncated && drop.skipped == 1);
++    }
++
+     FileDrop none;
+     assert(serializeFileDropEvent(none, 0, 0) ==
+            "{\"paths\":[],\"skipped\":0,\"truncated\":false,\"x\":0,\"y\":0}");
+diff --git a/package/src/sdks/main/core/BrowserView.ts b/package/src/sdks/main/core/BrowserView.ts
+index cb414cd..c5b45b1 100644
+--- a/package/src/sdks/main/core/BrowserView.ts
++++ b/package/src/sdks/main/core/BrowserView.ts
+@@ -1,4 +1,4 @@
+-import { ffi } from "../proc/native";
++import { ffi, setFilePromiseDirectory } from "../proc/native";
+ import electrobunEventEmitter from "../events/eventEmitter";
+ import {
+ 	type ElectrobunRPCSchema,
+@@ -633,6 +633,14 @@ export class BrowserView<T extends RPCWithTransport = RPCWithTransport> {
+ 		return view;
+ 	}
+ 
++	/**
++	 * Where a macOS system webview receives file promises dropped from another
++	 * application, so `file-drop` reports their paths; see `file-drop`.
++	 */
++	static setFilePromiseDirectory(directory: string | null): boolean {
++		return setFilePromiseDirectory(directory);
++	}
++
+ 	static getAll() {
+ 		return Object.values(BrowserViewMap);
+ 	}
+diff --git a/package/src/sdks/main/proc/native.ts b/package/src/sdks/main/proc/native.ts
+index afd1a2c..5d22db4 100644
+--- a/package/src/sdks/main/proc/native.ts
++++ b/package/src/sdks/main/proc/native.ts
+@@ -854,6 +854,14 @@ export const native = (() => {
+ 						args: [FFIType.ptr],
+ 						returns: FFIType.void,
+ 					},
++					setWebviewFileDropHandler: {
++						args: [FFIType.function],
++						returns: FFIType.void,
++					},
++					setWebviewFilePromiseDirectory: {
++						args: [FFIType.cstring],
++						returns: FFIType.void,
++					},
+ 				}
+ 				: {}),
+ 			...(process.platform === "win32"
+@@ -1338,8 +1346,10 @@ type WindowsNativeWrapperSymbols = {
+ 	setWindowTextHandler: (handler: Pointer | null) => void;
+ };
+ 
+-type LinuxNativeWrapperSymbols = {
++// Linux and macOS; setWebviewFilePromiseDirectory is macOS only.
++type FileDropNativeWrapperSymbols = {
+ 	setWebviewFileDropHandler: (handler: Pointer | null) => void;
++	setWebviewFilePromiseDirectory: (directory: ReturnType<typeof toCString> | null) => void;
+ };
+ 
+ // Conditional descriptor spreads become optional zero-argument functions in
+@@ -1353,8 +1363,8 @@ function getWindowsNativeWrapperSymbols(): Partial<WindowsNativeWrapperSymbols>
+ 	return native_.symbols as unknown as Partial<WindowsNativeWrapperSymbols>;
+ }
+ 
+-function getLinuxNativeWrapperSymbols(): Partial<LinuxNativeWrapperSymbols> {
+-	return native_.symbols as unknown as Partial<LinuxNativeWrapperSymbols>;
++function getFileDropNativeWrapperSymbols(): Partial<FileDropNativeWrapperSymbols> {
++	return native_.symbols as unknown as Partial<FileDropNativeWrapperSymbols>;
+ }
+ 
+ core?.symbols.setRuntimeCallbacksAsync(true);
+@@ -3132,8 +3142,8 @@ if (native) {
+ 	core_.symbols.setGlobalShortcutCallback(globalShortcutCallback);
+ 
+ 	// Native-only: page bridges feed webviewEventHandler, so file drops never use it.
+-	const setFileDropHandler = getLinuxNativeWrapperSymbols().setWebviewFileDropHandler;
+-	if (process.platform === "linux" && typeof setFileDropHandler === "function") {
++	const setFileDropHandler = getFileDropNativeWrapperSymbols().setWebviewFileDropHandler;
++	if (typeof setFileDropHandler === "function") {
+ 		const webviewFileDropCallback = new JSCallback(
+ 			(id, detailPtr) => {
+ 				const detail = parseFileDropDetail(ffiCStringToString(detailPtr));
+@@ -3164,6 +3174,21 @@ if (native && process.platform === "darwin") {
+ 	core_.symbols.setNotificationHandler(notificationCallback);
+ }
+ 
++/**
++ * Receive the file promises another application drops on a macOS system
++ * webview (a screenshot thumbnail, a Photos or Mail item) into `directory`, a
++ * new folder per drop, so `file-drop` reports their paths. `null` leaves them
++ * to WebKit again. False where file promises are not supported.
++ */
++export function setFilePromiseDirectory(directory: string | null): boolean {
++	if (process.platform !== "darwin" || !hasFFI) return false;
++	if (directory !== null && !directory.startsWith("/")) return false;
++	const setDirectory = getFileDropNativeWrapperSymbols().setWebviewFilePromiseDirectory;
++	if (typeof setDirectory !== "function") return false;
++	setDirectory(directory === null ? null : toCString(directory));
++	return true;
++}
++
+ // GlobalShortcut module for external use
+ export const GlobalShortcut = {
+ 	/**
+diff --git a/package/src/shared/file-drop-channel.test.ts b/package/src/shared/file-drop-channel.test.ts
+index 4cd4565..54b8c92 100644
+--- a/package/src/shared/file-drop-channel.test.ts
++++ b/package/src/shared/file-drop-channel.test.ts
+@@ -12,6 +12,10 @@ const linuxWrapper = readFileSync(
+ 	join(sourceRoot, "native/linux/nativeWrapper.cpp"),
+ 	"utf8",
+ );
++const macWrapper = readFileSync(
++	join(sourceRoot, "native/macos/nativeWrapper.mm"),
++	"utf8",
++);
+ 
+ function section(source: string, start: string, end: string): string {
+ 	const from = source.indexOf(start);
+@@ -51,4 +55,24 @@ describe("file-drop channel", () => {
+ 		expect(onDragDrop).not.toContain("eventHandler(");
+ 		expect(linuxWrapper).not.toContain('"file-drop"');
+ 	});
++
++	test("the macOS wrapper reports drops only through the file-drop handler", () => {
++		const drops = section(
++			macWrapper,
++			"static void reportWebviewFileDrop(",
++			"@implementation WKWebViewImpl",
++		);
++		expect(drops).toContain("g_webviewFileDropHandler.load()");
++		expect(drops).not.toMatch(/[eE]ventHandler\(/);
++		expect(drops.split("reportWebviewFileDrop(").length).toBeGreaterThan(2);
++		expect(macWrapper.split("reportWebviewFileDrop(").length).toBe(
++			drops.split("reportWebviewFileDrop(").length,
++		);
++		expect(macWrapper).not.toContain('"file-drop"');
++	});
++
++	test("the macOS system webview is the drop-reporting subclass", () => {
++		expect(macWrapper).toContain("[[ElectrobunFileDropWebView alloc] initWithFrame:frame");
++		expect(macWrapper).not.toContain("[[WKWebView alloc] initWithFrame:");
++	});
+ });
+diff --git a/package/src/shared/native-symbol-contract.test.ts b/package/src/shared/native-symbol-contract.test.ts
+index 8f630ef..0d9e902 100644
+--- a/package/src/shared/native-symbol-contract.test.ts
++++ b/package/src/shared/native-symbol-contract.test.ts
+@@ -133,6 +133,8 @@ const directWrapperLinuxSymbols = descriptorNamesAtIndent(
+ const expectedDirectWrapperDarwinSymbols = [
+ 	"setWGPUKeyHandler",
+ 	"setWGPUPointerHandler",
++	"setWebviewFileDropHandler",
++	"setWebviewFilePromiseDirectory",
+ 	"uiFreeTextBitmap",
+ 	"uiMeasureText",
+ 	"uiRasterizeText",
+@@ -261,31 +263,26 @@ describe("TypeScript to NativeWrapper ABI", () => {
+ 		expect(uniqueSorted(directWrapperDarwinSymbols)).toEqual(
+ 			expectedDirectWrapperDarwinSymbols,
+ 		);
+-		for (const symbol of expectedDirectWrapperDarwinSymbols) {
+-			expect(directWrapperCommonSymbols).not.toContain(symbol);
+-			expect(definesNativeFunction(sources.wrappers.darwin, symbol)).toBe(true);
+-			expect(definesNativeFunction(sources.wrappers.linux, symbol)).toBe(false);
+-			expect(definesNativeFunction(sources.wrappers.win32, symbol)).toBe(false);
+-		}
+-
+ 		expect(uniqueSorted(directWrapperWindowsSymbols)).toEqual(
+ 			expectedDirectWrapperWindowsSymbols,
+ 		);
+-		for (const symbol of expectedDirectWrapperWindowsSymbols) {
+-			expect(directWrapperCommonSymbols).not.toContain(symbol);
+-			expect(definesNativeFunction(sources.wrappers.darwin, symbol)).toBe(false);
+-			expect(definesNativeFunction(sources.wrappers.linux, symbol)).toBe(false);
+-			expect(definesNativeFunction(sources.wrappers.win32, symbol)).toBe(true);
+-		}
+-
+ 		expect(uniqueSorted(directWrapperLinuxSymbols)).toEqual(
+ 			expectedDirectWrapperLinuxSymbols,
+ 		);
+-		for (const symbol of expectedDirectWrapperLinuxSymbols) {
++
++		const platformSymbols = {
++			darwin: expectedDirectWrapperDarwinSymbols,
++			linux: expectedDirectWrapperLinuxSymbols,
++			win32: expectedDirectWrapperWindowsSymbols,
++		} as const;
++		const symbols = uniqueSorted(Object.values(platformSymbols).flat());
++		for (const symbol of symbols) {
+ 			expect(directWrapperCommonSymbols).not.toContain(symbol);
+-			expect(definesNativeFunction(sources.wrappers.darwin, symbol)).toBe(false);
+-			expect(definesNativeFunction(sources.wrappers.linux, symbol)).toBe(true);
+-			expect(definesNativeFunction(sources.wrappers.win32, symbol)).toBe(false);
++			for (const platform of ["darwin", "linux", "win32"] as const) {
++				expect(
++					definesNativeFunction(sources.wrappers[platform], symbol),
++				).toBe(platformSymbols[platform].includes(symbol));
++			}
+ 		}
+ 	});
+ 
+-- 
+2.56.0
+
