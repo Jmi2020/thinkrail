@@ -111,12 +111,57 @@ export function readNativeDropBridge(
 		: null;
 }
 
+export function nativeDropStaging(bridge: NativeDropBridge | null): string | null {
+	const drops: unknown = bridge?.nativeFileDrops;
+	if (typeof drops !== "object" || drops === null) return null;
+	const directory = Reflect.get(drops, "stagingDirectory");
+	if (typeof directory !== "string") return null;
+	const trimmed = directory.replace(/\/+$/, "");
+	return trimmed.startsWith("/") ? trimmed : null;
+}
+
+function pushesEveryFileDrop(
+	platform: HostPlatform | null,
+	bridge: NativeDropBridge | null,
+): boolean {
+	if (typeof bridge?.subscribeFileDrops !== "function") return false;
+	return platform === "linux" || nativeDropStaging(bridge) !== null;
+}
+
+export function isStagedDropPath(path: string, stagingDirectory: string): boolean {
+	return path.startsWith(`${stagingDirectory}/`) && !path.split("/").includes("..");
+}
+
+export async function adoptStagedDropPaths(
+	paths: readonly string[],
+	stagingDirectory: string | null,
+	adopt: (staged: string[]) => Promise<unknown>,
+): Promise<string[] | null> {
+	const staged =
+		stagingDirectory === null
+			? []
+			: paths.filter((path) => isStagedDropPath(path, stagingDirectory));
+	if (staged.length === 0) return [...paths];
+	let answer: unknown;
+	try {
+		answer = await adopt(staged);
+	} catch {
+		return null;
+	}
+	const adopted =
+		typeof answer === "object" && answer !== null ? Reflect.get(answer, "paths") : null;
+	if (!Array.isArray(adopted) || adopted.length !== staged.length) return null;
+	if (!adopted.every((path) => typeof path === "string" && path.startsWith("/"))) return null;
+	const moved = new Map(staged.map((path, index) => [path, adopted[index] as string]));
+	return paths.map((path) => moved.get(path) ?? path);
+}
+
 export async function resolveOsDropPaths(
 	drop: OsDrop,
 	platform: HostPlatform | null,
 	bridge: NativeDropBridge | null,
 ): Promise<string[] | null> {
-	if (platform === "linux" && typeof bridge?.subscribeFileDrops === "function") return null;
+	if (pushesEveryFileDrop(platform, bridge)) return null;
 	const fromUris = fileUriPaths(drop.uriList, platform);
 	if (fromUris.length > 0) return fromUris;
 	if (isWebContentDrop(drop.uriList)) return null;

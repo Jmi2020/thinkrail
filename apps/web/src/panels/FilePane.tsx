@@ -25,6 +25,7 @@ import { selectWorkspaceById, toast, useAppStore } from "../store";
 import { getTransport, supportsFileWrite } from "../transport";
 import { editorPathsText, hasPathDrag } from "./dragPaths";
 import {
+	adoptDroppedPaths,
 	notifyRefusedPaths,
 	pathDragContext,
 	readOsDropPaths,
@@ -127,7 +128,10 @@ export function FilePane({ tab }: { tab: FileTab }) {
 						if (!hasOsFileDrag(dataTransfer.types)) return null;
 						return readOsDropPaths(dataTransfer).then(dropText);
 					},
-					paths: dropText,
+					paths: (absPaths) =>
+						adoptDroppedPaths(tab.workspaceId, absPaths).then((paths) =>
+							paths === null ? null : dropText(paths),
+						),
 				},
 				dirty: tab.edit !== undefined,
 				onDirtyChange: (dirty) => {

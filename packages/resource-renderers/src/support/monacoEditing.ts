@@ -101,22 +101,29 @@ export function attachTextDrop(
 		event.stopPropagation();
 		event.dataTransfer.dropEffect = "copy";
 	};
+	const insertWhenReady = (
+		insert: (text: string | null) => void,
+		text: string | null | Promise<string | null>,
+	) => {
+		if (typeof text === "string" || text === null) insert(text);
+		else void text.then(insert, () => {});
+	};
 	const onDrop = (event: DragEvent) => {
 		const drop = current();
 		if (!drop || !event.dataTransfer || !drop.accepts(event.dataTransfer.types)) return;
 		event.preventDefault();
 		event.stopPropagation();
-		const insert = insertAtClientPoint(event.clientX, event.clientY);
-		const text = drop.text(event.dataTransfer);
-		if (typeof text === "string" || text === null) insert(text);
-		else void text.then(insert, () => {});
+		insertWhenReady(
+			insertAtClientPoint(event.clientX, event.clientY),
+			drop.text(event.dataTransfer),
+		);
 	};
 	const onPathsDrop = (event: Event) => {
 		const drop = current();
 		if (!(event instanceof PathsDropEvent) || !drop?.paths) return;
 		event.preventDefault();
 		event.stopPropagation();
-		insertAtClientPoint(event.clientX, event.clientY)(drop.paths(event.paths));
+		insertWhenReady(insertAtClientPoint(event.clientX, event.clientY), drop.paths(event.paths));
 	};
 	container.addEventListener("dragover", onDragOver, true);
 	container.addEventListener("drop", onDrop, true);

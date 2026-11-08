@@ -266,6 +266,9 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
   drafts become `review.commentAdd` requests, and line/whole-file drafts are unaffected;
   `supportsFileWrite` (`FILE_WRITE_PROTOCOL_VERSION`, v106) is exported because `panels/FilePane` must not
   offer editing against a host with no `fs.writeFile` — without it file tabs stay read-only;
+  `supportsDroppedFileAdoption` (`DROPPED_FILES_PROTOCOL_VERSION`, v123) is exported because
+  `panels/dragPathsStore` must not send `fs.adoptDroppedFiles` to a host without it — a staged native drop then
+  inserts nothing and says its paths are unavailable;
   `supportsTurnChanges` (`TURN_CHANGES_PROTOCOL_VERSION`, v80) is exported because `panels/useWorkspaceTurns`
   must not issue `workspace.turns` to a host that has no such method — without it the Changes scope menu
   simply shows no agent turns. The transport also subscribes to `turn.changed` and folds each recorded run
@@ -280,7 +283,7 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
   `HOST_UPDATE_RUN_PROTOCOL_VERSION` + `Ack` + the typed `host.update` method for the CLI-host update action,
   `PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION` for the `supportsPlanReview` gate,
   `CHANGE_MUTATIONS_PROTOCOL_VERSION` for the diff-mutation gate, `FILE_WRITE_PROTOCOL_VERSION` for the
-  file-editing gate, `REVIEW_RICH_ANCHORS_PROTOCOL_VERSION`
+  file-editing gate, `DROPPED_FILES_PROTOCOL_VERSION` for the dropped-file adoption gate, `REVIEW_RICH_ANCHORS_PROTOCOL_VERSION`
   for the rich-anchor authoring gate, `CLIENT_ERROR_REPORT_PROTOCOL_VERSION` + `ClientErrorReport` for
   `client.reportError`, `provider.changed`, the empty
   addressed `feedback.interview` invitation, `HostUpdateNotice` for `server.welcome` +

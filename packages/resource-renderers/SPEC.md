@@ -161,9 +161,11 @@ resolves, clamped to the model, only if the editor is still mounted with the sam
 inserts nothing. Monaco's own `DragAndDropObserver` calls `preventDefault` on every `dragover` over the
 editor's container, so the hook claims an accepted drag by stopping its propagation, and a drag the host does not
 accept passes through untouched. A host can also deliver absolute paths at a client point without any DOM drag
-(the Linux desktop's native file drop): it dispatches a bubbling, cancelable **`PathsDropEvent`**
+(the desktop's native file drop): it dispatches a bubbling, cancelable **`PathsDropEvent`**
 (`paths`, `clientX`, `clientY`) at the element under the point. The view claims it only when the host's drop
-offers the optional `paths(absPaths)`, and inserts that text at the client point the same way, synchronously.
+offers the optional `paths(absPaths)`, and inserts that text at the client point the same way. Like `text`, `paths`
+may return a promise (the host first moves a staged file into the workspace); the position is taken at claim
+time and the same mounted-model and rejection rules apply.
 Without `editing`
 (read-only, binary, LFS, phone) the view takes no drop.
 

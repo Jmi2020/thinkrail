@@ -28,6 +28,7 @@ import type {
 } from "@thinkrail/contracts";
 import {
 	CHANGE_MUTATIONS_PROTOCOL_VERSION,
+	DROPPED_FILES_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	EXTENSION_QUERY_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
@@ -132,6 +133,10 @@ export function supportsChangeMutations(protocolVersion: number | null): boolean
 
 export function supportsFileWrite(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= FILE_WRITE_PROTOCOL_VERSION;
+}
+
+export function supportsDroppedFileAdoption(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= DROPPED_FILES_PROTOCOL_VERSION;
 }
 
 export function supportsRichAnchors(protocolVersion: number | null): boolean {

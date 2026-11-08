@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
 	CHANGE_MUTATIONS_PROTOCOL_VERSION,
+	DROPPED_FILES_PROTOCOL_VERSION,
 	EXTENSION_QUERY_PROTOCOL_VERSION,
 	FILE_WRITE_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
@@ -22,6 +23,7 @@ import {
 	applyWorkspaceListRefresh,
 	mergeSessionStateRecords,
 	supportsChangeMutations,
+	supportsDroppedFileAdoption,
 	supportsExtensionQuery,
 	supportsFileWrite,
 	supportsHostUpdateRun,
@@ -119,6 +121,9 @@ test("file editing is offered only by a host that can write the file back", () =
 	expect(supportsFileWrite(FILE_WRITE_PROTOCOL_VERSION + 1)).toBe(true);
 	expect(supportsFileWrite(FILE_WRITE_PROTOCOL_VERSION - 1)).toBe(false);
 	expect(supportsFileWrite(null)).toBe(false);
+	expect(supportsDroppedFileAdoption(DROPPED_FILES_PROTOCOL_VERSION)).toBe(true);
+	expect(supportsDroppedFileAdoption(DROPPED_FILES_PROTOCOL_VERSION - 1)).toBe(false);
+	expect(supportsDroppedFileAdoption(null)).toBe(false);
 });
 
 test("rich review anchors are authored only against a host that preserves them", () => {

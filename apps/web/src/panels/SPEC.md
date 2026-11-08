@@ -3775,11 +3775,12 @@ menu has closed, because a closing menu returns focus to its row; disabled
   is web content, not an OS file drop: it asks no shell and shows no toast. Paths then go through `terminalPathsText` / `editorPathsText`, so
   `isSafeDropPath` and the refused-count toast apply unchanged. A drop that resolves no path (a browser or CLI
   host without the bridge, a stale pasteboard) toasts "Couldn't get the paths of the dropped files" and inserts
-  nothing. A Linux desktop never resolves a DOM file drop; see the next item. The terminal pastes when the read settles and only while the pty is live; the
+  nothing. A Linux desktop, and a macOS desktop whose shell resolves drops natively, never resolve a DOM file drop;
+  see the next item. The terminal pastes when the read settles and only while the pty is live; the
   editor's `drop.text` returns a promise for an OS drop and inserts at the drop-time position (see
   [[module-resource-renderers]]). Nautilus on a current WebKitGTK offers no `Files` type, so none of the above
   applies to its drops.
-- **Native file drops (Linux desktop).** A shell that resolves OS drops natively pushes each one through
+- **Native file drops (Linux and patched macOS desktops).** A shell that resolves OS drops natively pushes each one through
   `NativeDropBridge.subscribeFileDrops` as `NativeFileDrop { paths, skipped, tooMany, x, y }` ([[module-desktop]]);
   `Shell` mounts `useNativeFileDrops`, which subscribes once. `osDrop.ts` re-validates the push: up to
   `MAX_DROPPED_PATHS` paths, all absolute on the host platform (one bad entry rejects the push), a non-negative
@@ -3788,14 +3789,26 @@ menu has closed, because a closing menu returns focus to its row; disabled
   ([[module-resource-renderers]]) there, so the view under the drop point decides:
   - the terminal root pastes the paths through the same `pastePaths` (`terminalPathsText`, live pty only);
   - the editable Monaco view inserts `editing.drop.paths(absPaths)`, which is `FilePane`'s `editorPathsText`
-    text, at that client point;
+    text, at that client point; it resolves once the paths are adopted (below);
   - anywhere else nothing happens and no toast shows.
+
+  Both views first run `adoptDroppedPaths(workspaceId, paths)` (`dragPathsStore`). A macOS shell receives file
+  promises (the screenshot thumbnail, Photos, Mail) into its staging folder, `nativeFileDrops.stagingDirectory`,
+  where nothing should keep pointing. `osDrop`'s `adoptStagedDropPaths` picks the paths under that folder
+  (`isStagedDropPath`: the folder plus `/`, no `..` segment) and asks the host to move only those into the view's
+  worktree with `fs.adoptDroppedFiles` ([[submodule-server-fs]]), gated by `supportsDroppedFileAdoption`. The
+  host's new paths replace them in the drop's order; every other path, such as a Finder file, is inserted as it
+  is and never copied. A drop with nothing staged asks the host nothing. The terminal then pastes the quoted
+  absolute `.thinkrail-drops/…` path, and the editor inserts the workspace-relative one through `editorPathsText`.
+  When the host refuses or fails, or predates the method, or answers anything but one absolute path per staged
+  path, the drop inserts nothing and toasts "Couldn't get the paths of the dropped files". A staged drop that
+  no view claims stays in the staging folder, and the desktop prunes it after a day.
 
   Only for a drop a view claimed, `notifyNativeFileDrop` toasts (`nativeFileDropNotice` picks at most one):
   - "Couldn't get the paths of the dropped files" when it held more than `MAX_DROPPED_PATHS` files. It carries no
     paths then, so nothing is inserted, and its skipped count is not shown, since the shell stopped counting.
   - Otherwise, "Skipped N dropped files without a local path" for the files the shell could not resolve (another
-    host, a name that is not UTF-8).
+    host, a name that is not UTF-8, a file promise that failed or did not arrive in time).
 
   On a Linux host, `resolveOsDropPaths` answers `null` for every DOM file drop without asking the shell. The check
   is that the bridge has `subscribeFileDrops`, which every desktop preload offers, patched or not:
@@ -3803,6 +3816,10 @@ menu has closed, because a closing menu returns focus to its row; disabled
   - A stock build, whose Electrobun never emits `file-drop`, drops silently. That is deliberate: it cannot resolve
     the paths, and a toast here would sit next to a patched build's native paste on a WebKitGTK older than 2.50.3,
     which still shows `Files` to the page.
+
+  On macOS the same `null` answer needs the bridge's `nativeFileDrops` too, which only a patched build sets. A
+  Finder drop then reaches the page twice, as WebKit's DOM `drop` and as the native push, and only the push
+  inserts, so it lands once. A stock macOS build has no `nativeFileDrops` and keeps the drag-pasteboard read.
 
   `isSafeDropPath` and the refused-count toast apply as for every other drop. The page's own DOM `drop` for the
   same gesture carries only an empty `text/uri-list`, so the handlers above leave it to its defaults.

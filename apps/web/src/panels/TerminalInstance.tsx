@@ -22,7 +22,12 @@ import { copyText, cssColorToHex, hasPlatformModifier, platformFamily } from "@/
 import { SettingsSection, toast, useAppStore } from "../store";
 import { errorText, getTransport, wsErrorCode } from "../transport";
 import { hasPathDrag, terminalPathsText } from "./dragPaths";
-import { notifyRefusedPaths, readOsDropPaths, readTreeDrag } from "./dragPathsStore";
+import {
+	adoptDroppedPaths,
+	notifyRefusedPaths,
+	readOsDropPaths,
+	readTreeDrag,
+} from "./dragPathsStore";
 import { hasOsFileDrag } from "./osDrop";
 import { createPtySizeSync, runAfterTerminalRelayout } from "./ptySizeSync";
 import { stripAnsiDim, terminalContrastFloor } from "./terminalContrast";
@@ -501,6 +506,11 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		term.paste(text);
 		term.focus();
 	});
+	const pasteDroppedPaths = useEffectEvent((absPaths: readonly string[]) => {
+		void adoptDroppedPaths(workspaceId, absPaths).then((paths) => {
+			if (paths) pastePaths(paths);
+		});
+	});
 	useEffect(() => {
 		const root = rootRef.current;
 		if (!root) return;
@@ -524,7 +534,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		const onPathsDrop = (event: Event) => {
 			if (!(event instanceof PathsDropEvent)) return;
 			event.preventDefault();
-			pastePaths(event.paths);
+			pasteDroppedPaths(event.paths);
 		};
 		root.addEventListener("dragover", onDragOver);
 		root.addEventListener("drop", onDrop);

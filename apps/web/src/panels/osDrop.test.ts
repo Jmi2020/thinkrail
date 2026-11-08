@@ -6,11 +6,14 @@ import {
 } from "@thinkrail/contracts";
 import { PathsDropEvent } from "@thinkrail/resource-renderers";
 import {
+	adoptStagedDropPaths,
 	dispatchNativeFileDrop,
 	fileUriPaths,
 	hasOsFileDrag,
+	isStagedDropPath,
 	matchesDroppedNames,
 	nativeDropPaths,
+	nativeDropStaging,
 	nativeFileDropNotice,
 	type OsDrop,
 	readNativeDropBridge,
@@ -242,6 +245,97 @@ describe("resolveOsDropPaths", () => {
 		const shell = bridge(async () => ["/a"]);
 		void resolveOsDropPaths({ uriList: "", names: ["a"] }, "darwin", shell);
 		expect(shell.calls).toBe(1);
+	});
+
+	it("leaves a macOS drop to the native push when the shell resolves every drop, so it lands once", async () => {
+		const shell = pushBridge();
+		const native = { ...shell.value, nativeFileDrops: { stagingDirectory: STAGING } };
+		for (const drop of [
+			{ uriList: "", names: ["a"] },
+			{ uriList: "file:///tmp/a", names: ["a"] },
+		]) {
+			await expect(resolveOsDropPaths(drop, "darwin", native)).resolves.toBeNull();
+		}
+		expect(shell.value.calls).toBe(0);
+		await expect(
+			resolveOsDropPaths({ uriList: "", names: ["a"] }, "darwin", shell.value),
+		).resolves.toEqual(["/a"]);
+		expect(shell.value.calls).toBe(1);
+	});
+});
+
+const STAGING = "/Users/me/.thinkrail/drop-staging";
+
+describe("staged native drops", () => {
+	it("reads the staging folder only from a bridge that resolves drops natively", () => {
+		const shell = pushBridge().value;
+		expect(
+			nativeDropStaging({ ...shell, nativeFileDrops: { stagingDirectory: `${STAGING}/` } }),
+		).toBe(STAGING);
+		expect(nativeDropStaging(shell)).toBeNull();
+		expect(nativeDropStaging(null)).toBeNull();
+		for (const nativeFileDrops of [
+			{ stagingDirectory: "relative" },
+			{ stagingDirectory: "/" },
+			{},
+		]) {
+			expect(nativeDropStaging({ ...shell, nativeFileDrops } as NativeDropBridge)).toBeNull();
+		}
+	});
+
+	it("knows a staged path by its folder", () => {
+		expect(isStagedDropPath(`${STAGING}/u/0/Shot\u202F1.png`, STAGING)).toBe(true);
+		expect(isStagedDropPath(`${STAGING}-other/a.png`, STAGING)).toBe(false);
+		expect(isStagedDropPath(STAGING, STAGING)).toBe(false);
+		expect(isStagedDropPath(`${STAGING}/../a.png`, STAGING)).toBe(false);
+		expect(isStagedDropPath("/Users/me/Desktop/a.png", STAGING)).toBe(false);
+	});
+
+	it("adopts only the staged paths and keeps the drop's order", async () => {
+		const asked: string[][] = [];
+		const adopted = await adoptStagedDropPaths(
+			["/Users/me/Desktop/a.png", `${STAGING}/u/0/shot.png`, "/b", `${STAGING}/u/1/two.png`],
+			STAGING,
+			async (staged) => {
+				asked.push(staged);
+				return { paths: ["/w/.thinkrail-drops/shot.png", "/w/.thinkrail-drops/two.png"] };
+			},
+		);
+		expect(asked).toEqual([[`${STAGING}/u/0/shot.png`, `${STAGING}/u/1/two.png`]]);
+		expect(adopted).toEqual([
+			"/Users/me/Desktop/a.png",
+			"/w/.thinkrail-drops/shot.png",
+			"/b",
+			"/w/.thinkrail-drops/two.png",
+		]);
+	});
+
+	it("never asks the host about a drop with nothing staged", async () => {
+		let asked = 0;
+		const adopt = async () => {
+			asked += 1;
+			return { paths: [] };
+		};
+		await expect(adoptStagedDropPaths(["/a", "/b"], STAGING, adopt)).resolves.toEqual(["/a", "/b"]);
+		await expect(adoptStagedDropPaths([`${STAGING}/u/0/a`], null, adopt)).resolves.toEqual([
+			`${STAGING}/u/0/a`,
+		]);
+		expect(asked).toBe(0);
+	});
+
+	it("fails the whole drop when the host refuses or answers something else", async () => {
+		const staged = [`${STAGING}/u/0/a.png`];
+		for (const adopt of [
+			async () => {
+				throw new Error("DROP_SOURCE_REFUSED");
+			},
+			async () => ({ paths: [] }),
+			async () => ({ paths: ["relative.png"] }),
+			async () => ({ paths: [1] }),
+			async () => null,
+		]) {
+			await expect(adoptStagedDropPaths(["/a", ...staged], STAGING, adopt)).resolves.toBeNull();
+		}
 	});
 });
 

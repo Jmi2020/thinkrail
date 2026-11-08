@@ -38,6 +38,7 @@ export {
 	respondToTool,
 	runHostUpdate,
 	supportsChangeMutations,
+	supportsDroppedFileAdoption,
 	supportsExtensionQuery,
 	supportsExtensionSettings,
 	supportsFileWrite,
