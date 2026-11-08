@@ -774,9 +774,8 @@ test("an open file accepts only file drags, and inserts a file:// URI list's pat
 
 	const second = visibleEditor(page).locator(".view-line").filter({ hasText: "const second" });
 	const surface = visibleEditor(page).locator(".lines-content");
-	const box = await second.boundingBox();
-	const origin = await surface.boundingBox();
-	if (!box || !origin) throw new Error("no line box");
+	const box = await settledBox(second);
+	const origin = await settledBox(surface);
 	const container = visibleEditor(page).locator("xpath=..");
 	const link = { data: { "text/uri-list": "https://example.com/" } };
 	const text = { data: { "text/plain": "hello" } };
