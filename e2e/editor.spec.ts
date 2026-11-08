@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import { expect, type Locator, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
@@ -256,6 +256,35 @@ const longSource = (label: string) =>
 
 function visibleEditor(page: Page) {
 	return page.locator('[data-testid="editor-pane"]:visible .monaco-editor');
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+// Monaco replaces a line's element once or twice right after a file opens, so a single box read can land
+// on a detached element and come back null. Poll until two consecutive reads agree.
+async function settledBox(locator: Locator): Promise<Box> {
+	const state: { previous: Box | null; settled: Box | null } = { previous: null, settled: null };
+	await expect
+		.poll(async () => {
+			const box = await locator.boundingBox();
+			const { previous } = state;
+			state.previous = box;
+			if (
+				box === null ||
+				previous === null ||
+				box.x !== previous.x ||
+				box.y !== previous.y ||
+				box.width !== previous.width ||
+				box.height !== previous.height
+			) {
+				return false;
+			}
+			state.settled = box;
+			return true;
+		})
+		.toBe(true);
+	if (state.settled === null) throw new Error("no settled box");
+	return state.settled;
 }
 
 async function firstVisibleLine(page: Page) {
@@ -686,9 +715,8 @@ test("dropping a Files-tree row on an open file inserts its relative path at the
 
 	const second = visibleEditor(page).locator(".view-line").filter({ hasText: "const second" });
 	const surface = visibleEditor(page).locator(".lines-content");
-	const box = await second.boundingBox();
-	const origin = await surface.boundingBox();
-	if (!box || !origin) throw new Error("no line box");
+	const box = await settledBox(second);
+	const origin = await settledBox(surface);
 	await page
 		.getByTestId("file-node")
 		.filter({ hasText: "dragged name.ts" })
@@ -713,9 +741,8 @@ test("a tree drop into a tab with a disk conflict edits the draft, keeps the ban
 
 	const line = visibleEditor(page).locator(".view-line").filter({ hasText: "// mine" });
 	const surface = visibleEditor(page).locator(".lines-content");
-	const box = await line.boundingBox();
-	const origin = await surface.boundingBox();
-	if (!box || !origin) throw new Error("no line box");
+	const box = await settledBox(line);
+	const origin = await settledBox(surface);
 	await page
 		.getByTestId("file-node")
 		.filter({ hasText: "dropped.ts" })
