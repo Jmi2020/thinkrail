@@ -842,7 +842,9 @@ test("a file promise the macOS shell staged lands in an open file as its workspa
 	const second = visibleEditor(page).locator(".view-line").filter({ hasText: "const second" });
 	await expect.poll(() => pushNativeFileDropOn(second, [staged], 400)).toBe(true);
 
-	await expect(visibleEditor(page)).toContainText("const second = 2;.thinkrail-drops/staged shot.png");
+	await expect(visibleEditor(page)).toContainText(
+		"const second = 2;.thinkrail-drops/staged shot.png",
+	);
 	expect(
 		readFileSync(join(workspace.worktreePath, ".thinkrail-drops", "staged shot.png"), "utf8"),
 	).toBe("png");
