@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, type Locator, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
@@ -13,6 +13,7 @@ import {
 	revealWorkbenchTool,
 	worktreeRows,
 } from "./fixtures/app";
+import { E2E_DATA_DIR } from "./fixtures/paths";
 import { asciiPdf, lfsPointer } from "./fixtures/repo";
 
 test("opens a file in a center Monaco tab, focuses on re-open, and closes", async ({ page }) => {
@@ -821,4 +822,29 @@ test("a native file drop on an open file inserts its paths at the drop point", {
 	await expect(visibleEditor(page)).toContainText("/elsewhere/out.ts");
 	await expect(visibleEditor(page)).toContainText("const first = 1;");
 	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+});
+
+test("a file promise the macOS shell staged lands in an open file as its workspace path", {
+	tag: "@webkit",
+}, async ({ page }) => {
+	const staging = join(E2E_DATA_DIR, "drop-staging");
+	const staged = join(staging, crypto.randomUUID(), "0", "staged shot.png");
+	mkdirSync(dirname(staged), { recursive: true });
+	writeFileSync(staged, "png");
+	await installNativeFileDropShell(page, { stagingDirectory: staging });
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	writeFileSync(join(workspace.worktreePath, "notes.ts"), "const first = 1;\nconst second = 2;\n");
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: "notes.ts" }).dblclick();
+	await expect(visibleEditor(page)).toContainText("const second");
+
+	const second = visibleEditor(page).locator(".view-line").filter({ hasText: "const second" });
+	await expect.poll(() => pushNativeFileDropOn(second, [staged], 400)).toBe(true);
+
+	await expect(visibleEditor(page)).toContainText("const second = 2;.thinkrail-drops/staged shot.png");
+	expect(
+		readFileSync(join(workspace.worktreePath, ".thinkrail-drops", "staged shot.png"), "utf8"),
+	).toBe("png");
+	expect(existsSync(staged)).toBe(false);
 });

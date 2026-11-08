@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { INITIAL_TERMINAL_TAB_KEY } from "@thinkrail/contracts";
 import {
@@ -22,6 +22,7 @@ import {
 	worktreeRow,
 	worktreeRows,
 } from "./fixtures/app";
+import { E2E_DATA_DIR } from "./fixtures/paths";
 
 const ESC = "\u001b";
 const CURSOR_POSITION_REPLY = new RegExp(`^${ESC}\\[\\d+;\\d+R$`);
@@ -1440,6 +1441,39 @@ test("a native file drop over the terminal types its quoted paths, and one elsew
 	await expect(page.getByTestId("toast")).toHaveCount(0);
 	await expect(visibleTerminalScreen(page)).not.toContainText("elsewhere.txt");
 	await expect(visibleTerminalScreen(page)).not.toContainText("relative.txt");
+});
+
+test("a screenshot the macOS shell staged moves into the workspace and types its new path", {
+	tag: "@webkit",
+}, async ({ page }) => {
+	const staging = join(E2E_DATA_DIR, "drop-staging");
+	const name = "Screenshot 2026-11-08 at 9.14.26\u202FAM.png";
+	const staged = join(staging, crypto.randomUUID(), "0", name);
+	mkdirSync(dirname(staged), { recursive: true });
+	writeFileSync(staged, "png");
+	await installNativeFileDropShell(page, { stagingDirectory: staging });
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+	const box = await visibleTerminal(page).boundingBox();
+	if (!box) throw new Error("no terminal box");
+
+	expect(
+		await pushNativeFileDrop(page, {
+			paths: [staged, "/tmp/finder file.txt"],
+			x: box.x + box.width / 2,
+			y: box.y + box.height / 2,
+		}),
+	).toBe(true);
+
+	const drops = join(workspace.worktreePath, ".thinkrail-drops");
+	await expect(visibleTerminalScreen(page)).toContainText(
+		`'${drops}/Screenshot 2026-11-08 at 9.14.26\u202FAM.png' '/tmp/finder file.txt'`,
+	);
+	expect(readFileSync(join(drops, name), "utf8")).toBe("png");
+	expect(readFileSync(join(drops, ".gitignore"), "utf8")).toBe("*\n");
+	expect(existsSync(staged)).toBe(false);
+	await expect(page.getByTestId("toast")).toHaveCount(0);
 });
 
 test("a native file drop toasts the files it could not resolve and refuses one with too many files", {

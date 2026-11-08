@@ -552,9 +552,15 @@ export function dispatchDrag(
 	);
 }
 
-/** Installs a desktop-like drop bridge; `pushNativeFileDrop*` push its drops and report whether a view claimed one. */
-export async function installNativeFileDropShell(page: Page): Promise<void> {
-	await page.addInitScript(() => {
+/**
+ * Installs a desktop-like drop bridge; `pushNativeFileDrop*` push its drops and report whether a view claimed one.
+ * `stagingDirectory` makes it the patched macOS shell, whose received file promises wait there.
+ */
+export async function installNativeFileDropShell(
+	page: Page,
+	options: { stagingDirectory?: string } = {},
+): Promise<void> {
+	await page.addInitScript((stagingDirectory) => {
 		const listeners = new Set<(drop: unknown) => void>();
 		Object.defineProperty(globalThis, "__THINKRAIL_NATIVE_DROP__", {
 			value: Object.freeze({
@@ -563,6 +569,7 @@ export async function installNativeFileDropShell(page: Page): Promise<void> {
 					listeners.add(listener);
 					return () => listeners.delete(listener);
 				},
+				...(stagingDirectory ? { nativeFileDrops: Object.freeze({ stagingDirectory }) } : {}),
 			}),
 		});
 		Object.defineProperty(globalThis, "__e2ePushNativeFileDrop", {
@@ -575,7 +582,7 @@ export async function installNativeFileDropShell(page: Page): Promise<void> {
 				return dispatched[0]?.defaultPrevented === true;
 			},
 		});
-	});
+	}, options.stagingDirectory ?? null);
 }
 
 type NativeFileDropPush = {
