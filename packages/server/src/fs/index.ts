@@ -1,3 +1,4 @@
+export { adoptDroppedFiles, dropStagingDir } from "./adopt";
 export {
 	CONTENT_SNIFF_BYTES,
 	classifyBytes,

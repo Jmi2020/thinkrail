@@ -159,8 +159,14 @@ export interface NativeFileDrop {
 	y: number;
 }
 
+/** The shell resolves every OS file drop natively; received file promises wait in `stagingDirectory`. */
+export interface NativeFileDrops {
+	stagingDirectory: string;
+}
+
 /** `readDroppedPaths`: the most recent OS drag's paths, served once per drag, else `[]`. */
 export interface NativeDropBridge {
 	readDroppedPaths(): Promise<string[]>;
 	subscribeFileDrops?(listener: (drop: NativeFileDrop) => void): () => void;
+	nativeFileDrops?: Readonly<NativeFileDrops>;
 }

@@ -780,6 +780,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   mapping `UNKNOWN_COMMIT` uses — the dispatch names no codes of its own, so a code added in `contracts`
   and thrown by a feature reaches the client with no host-side allowlist to update. The same reply copies a
   `CodedError`'s `detail` onto `WsResponse.errorDetail`.
+- **`fs.adoptDroppedFiles` runs outside the change chain.** It only adds new files under the worktree's
+  `.thinkrail-drops/` and never rewrites an existing one, so it cannot race a revert or a save
+  ([[submodule-server-fs]]).
 - **Review state is host-composed and serialized per workspace** (`reviewLock.ts`): `review.send*` is
   `reviews` (drafts + package) plus `agent` (session) plus `reviews` again (mark sent + link) — a
   check-then-mark straddling an `await createSession(…)`, the review layer's only non-atomic gap.

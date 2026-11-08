@@ -42,6 +42,7 @@ import {
 	customMessageText,
 	DEFAULT_CACHE_WARMING_MODE,
 	DEFAULT_MODEL_PROTOCOL_VERSION,
+	DROPPED_FILES_PROTOCOL_VERSION,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION,
@@ -1009,4 +1010,10 @@ test("the editor's compare-and-swap save is pinned to v122", () => {
 	expect(FILE_WRITE_PROTOCOL_VERSION).toBe(122);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FILE_WRITE_PROTOCOL_VERSION);
 	expect(WS_METHODS.fsWriteFile).toBe("fs.writeFile");
+});
+
+test("adopting staged file drops into a worktree is pinned to v123", () => {
+	expect(DROPPED_FILES_PROTOCOL_VERSION).toBe(123);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(DROPPED_FILES_PROTOCOL_VERSION);
+	expect(WS_METHODS.fsAdoptDroppedFiles).toBe("fs.adoptDroppedFiles");
 });

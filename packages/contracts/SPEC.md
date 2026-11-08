@@ -64,8 +64,11 @@ the palette ranks with — kept here so host-side search can rank with the same 
   not be read, a failure analytics tells apart from a lost connection while the font picker offers Retry for
   either; the two `extension.query` refusals **`EXTENSION_DISABLED`** (the user switched the extension
   off — its panel shows the off placeholder) and **`UNKNOWN_EXTENSION_QUERY`** (no such extension or method
-  on this host, or a malformed request); and the closed `SPEECH_ERROR_CODES` (§ Voice input), each naming
-  a voice state the UI words differently), so a client can react to one specific failure
+  on this host, or a malformed request); `fs.adoptDroppedFiles`'s two refusals, `DROP_SOURCE_REFUSED` (a path
+  that is not a regular file inside the drop staging folder) and `DROP_FOLDER_REFUSED` (the worktree's
+  `.thinkrail-drops` is a symlink, not a folder, or resolves elsewhere), which Error Tracking tells apart from
+  an I/O failure; and the closed `SPEECH_ERROR_CODES` (§ Voice input), each naming a voice state the UI
+  words differently), so a client can react to one specific failure
   instead of pattern-matching an error message. A failure earns a code only when a client behaves differently
   for it or Error Tracking must tell it apart (it never sees `message`). Two codes exist for the latter:
   **`REQUEST_REPLAY_OVERFLOW`** — the host's replay namespace for this page is full
@@ -202,10 +205,12 @@ the palette ranks with — kept here so host-side search can rank with the same 
   fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
   side applied; `NativeDropBridge` offers payload-free `readDroppedPaths()`, the absolute paths of the files
   in the most recent OS drag, served once per drag (`[]` when already served or unreadable), and an optional
-  `subscribeFileDrops(listener)` that pushes each OS file drop the shell resolved natively (Linux) as
-  `NativeFileDrop { paths, skipped, tooMany, x, y }`: the absolute paths (empty when the drop held more than
-  `MAX_DROPPED_PATHS` files, `tooMany`), how many dropped files had no local path, and the drop point in CSS
-  pixels of the page's viewport. The
+  `subscribeFileDrops(listener)` that pushes each OS file drop the shell resolved natively (Linux, patched
+  macOS) as `NativeFileDrop { paths, skipped, tooMany, x, y }`: the absolute paths (empty when the drop held
+  more than `MAX_DROPPED_PATHS` files, `tooMany`), how many dropped files had no local path, and the drop point
+  in CSS pixels of the page's viewport. An optional `nativeFileDrops: NativeFileDrops { stagingDirectory }` says
+  the shell pushes every OS file drop that way, so the page must not also read the drag pasteboard, and names
+  the folder where it receives file promises; a path under it is to be adopted with `fs.adoptDroppedFiles`. The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -1011,7 +1016,11 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   with the written bytes' `ResourceMeta`, or `{ ok: false, reason: "stale", currentHash }` when the file no
   longer hashes to `expectHash` (`null` on either side = absent). Staleness is a typed result, not a
   `STALE_VIEW` error, because the client needs `currentHash` to offer Overwrite and an error response
-  carries only `error` + `errorCode`; escapes and non-text targets stay plain errors) / `git.*` / **`spec.graph`**
+  carries only `error` + `errorCode`; escapes and non-text targets stay plain errors);
+  **`fs.adoptDroppedFiles`** (`DROPPED_FILES_PROTOCOL_VERSION` = v123) — `{ workspaceId, paths }` → `{ paths }`
+  — moves files a desktop shell staged from a native drop into the workspace's `.thinkrail-drops/` and answers
+  their new absolute paths in the same order; it refuses any path outside the staging folder
+  ([[submodule-server-fs]]) / `git.*` / **`spec.graph`**
   (the Specs-viewer whole-graph read, per workspace) / **`todo.*`** — **`list`**/**`add`**/**`update`**/
   **`remove`**, the chat's per-session TODO plan (keyed by `workspaceId` + `sessionId`; `add` tags the
   item `origin:"user"`), plus the review ops **`review`** (approve: record `reviewed` + the sha

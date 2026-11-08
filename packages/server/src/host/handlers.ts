@@ -155,6 +155,7 @@ import {
 } from "../feedback";
 import { fontsDir, listInstalledFonts, readUserFonts } from "../fonts";
 import {
+	adoptDroppedFiles,
 	copyWorktreeEntry,
 	deleteWorktreeEntry,
 	moveWorktreeEntry,
@@ -1133,6 +1134,7 @@ const handlers: WsHandlers = {
 		void ensureWatch(p.workspaceId);
 		return withChangeLock(p.workspaceId, async () => writeFile(p));
 	},
+	"fs.adoptDroppedFiles": (p) => adoptDroppedFiles(p),
 	"fs.copy": (p) => {
 		void ensureWatch(p.destinationWorkspaceId);
 		return withChangeLock(p.destinationWorkspaceId, async () => {

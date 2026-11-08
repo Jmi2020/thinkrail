@@ -2,7 +2,7 @@
 id: submodule-server-fs
 type: submodule-design
 status: active
-title: fs — contained worktree reads, the editor's compare-and-swap write, copy, move and delete
+title: fs — contained worktree reads, the editor's compare-and-swap write, adopted file drops, copy, move and delete
 parent: module-server
 depends-on: [module-contracts, submodule-server-trash]
 tags: [public-surface-checked]
@@ -11,7 +11,8 @@ tags: [public-surface-checked]
 ## Responsibility
 
 Read directories and files inside a workspace's worktree, path-contained; write a text file back for the
-editor under a compare-and-swap; carry out the user-initiated
+editor under a compare-and-swap; move files a desktop shell staged from a native drop into the worktree;
+carry out the user-initiated
 mutations of the Files tree and the Artifacts tool — **copy** an entry into a worktree folder, **rename**
 or **move** one, and **delete** one to the OS trash —
 under the same containment; and decide **what a resource's bytes are** — the one byte-level
@@ -90,6 +91,24 @@ classification every content read in the host shares. Agent and review writes ar
   the root itself. `reviews` normalizes anchors through it. It keeps host
   semantics, so a backslash on POSIX stays part of a file name; callers that hold model-written paths turn
   `\` into `/` themselves.
+  **`adoptDroppedFiles({ workspaceId, paths })`** (`fs.adoptDroppedFiles`, `adopt.ts`) moves files out of
+  **`dropStagingDir()`** (`<dataDir>/drop-staging`, where the macOS desktop receives file promises such as a
+  screenshot thumbnail, [[module-desktop]]) into the worktree's **`.thinkrail-drops/`**, so the path a terminal
+  or editor gets lives in the workspace instead of a folder the desktop prunes:
+  - Every source is checked before anything moves: an absolute path whose `realpath` is a regular file strictly
+    inside the staging folder's `realpath`, each at most once, at most `MAX_DROPPED_PATHS`. Anything else,
+    including a symlink out of the folder, refuses the whole call with `DROP_SOURCE_REFUSED`.
+  - `.thinkrail-drops` is created when missing. A symlink, a non-folder, or a folder whose `realpath` is not
+    `<worktree realpath>/.thinkrail-drops` refuses with `DROP_FOLDER_REFUSED`. On first use it gets a
+    `.gitignore` of `*`, written only when absent, so the folder ignores itself and the repository's own
+    `.gitignore` is never touched.
+  - Each file keeps its basename, U+202F and all; a taken name becomes `name 2.png`, `name 3.png`, …. The
+    name is reserved by an exclusive create (`wx`) and the file is renamed over that placeholder, so nothing
+    another writer made is ever overwritten. Across devices (`EXDEV`) it is copied over the placeholder and the
+    staged file unlinked; a failed move removes the placeholder and rethrows, leaving files already moved in place.
+  - Emptied staging folders are removed up to the staging root. The answer is `{ paths }`: the new absolute paths
+    under the workspace's stored `worktreePath`, in the order asked, so the client can make them
+    workspace-relative.
   **`copyWorktreeEntry({ sourceWorkspaceId, sourcePath, destinationWorkspaceId, destinationDirectory })`**
   (`mutations.ts`) copies a file, folder or symlink into a folder of the same or another workspace — a
   copy, never a move. The source resolves through its contained parent without following its leaf, the
@@ -173,12 +192,13 @@ classification every content read in the host shares. Agent and review writes ar
   string it pairs with is valid text).
 - **Public surface (barrel):** `readDir`, `readFile`, `writeFile`, `writeFileAtomic`, `readableFileSize`,
   `resolveWorktreeFile`, `resolveWorktreeEntry`, `workspaceRelativePath`, `worktreeEntryKind`,
+  `adoptDroppedFiles`, `dropStagingDir`,
   `copyWorktreeEntry`, `deleteWorktreeEntry`, `renameWorktreeEntry`, `moveWorktreeEntry`,
   `classifyBytes`, `CONTENT_SNIFF_BYTES`, `mimeFromPath`,
   `hashBytes`, `decodeText`, `resourceMeta`.
-- **Allowed deps:** `persistence` (workspace lookup); `trash` (`claimAndTrashFile`, the delete);
+- **Allowed deps:** `persistence` (workspace lookup, `dataDir`); `trash` (`claimAndTrashFile`, the delete);
   `contracts` (`FileNode`, `ResourceMeta`,
-  `FileWriteResult`); `shared` (`CodedError`, `DELETE_CLAIM_PREFIX`); Node
+  `FileWriteResult`, `MAX_DROPPED_PATHS`); `shared` (`CodedError`, `DELETE_CLAIM_PREFIX`); Node
   `fs`/`path`/`crypto`/`stream`/`timers`.
 - **Forbidden:** `host`; sibling features.
 

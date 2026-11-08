@@ -40,7 +40,9 @@ e2e).
   static import graph), injects
   the staged macOS/Windows OS-trash helper paths, and registers pi's statically-bundled provider flows
   (the OAuth flows + the Bedrock module) that pi otherwise reaches through binary-hostile
-  variable-specifier dynamic imports (see the agent SPEC). Build-only
+  variable-specifier dynamic imports (see the agent SPEC); plus `dataDir` and `dropStagingDir` (from `fs/`), the
+  folder under it where a desktop shell stages native file drops for `fs.adoptDroppedFiles`, which the desktop
+  launcher receives through its packaged runtime. Build-only
   **`@thinkrail/server/build-support`** is the single manifest of bundled extension entries, skill roots,
   per-platform `bun-pty` libraries, and trash helpers consumed by both launcher packagers. Artifact
   fixture/assertion runners live in [[module-artifact-tests]], not in this library. The package also exposes the
@@ -85,7 +87,7 @@ internals**. The edges between them are owned here (see the dependency graph), n
 | `github` | read-only local `gh` auth status (shell-out) for the New-Workspace surface | [github/SPEC.md](src/github/SPEC.md) |
 | `branch-review` | best-effort GitHub PR / GitLab MR for a workspace branch, with an open PR's checks, review decision, and merge state; a project's open GitHub PRs for the New Workspace picker | [branch-review/SPEC.md](src/branch-review/SPEC.md) |
 | `pr` | `pr.open` / `workspace.push`: push the workspace branch + open/update its GitHub PR, body from the plan, commits, or a template; ready / merge / reopen it and delete its remote branch | [pr/SPEC.md](src/pr/SPEC.md) |
-| `fs` | read dirs/files inside a worktree (path-contained), the editor's compare-and-swap text write, the Files tree's copy, rename, move + delete-to-trash, and the one byte classification (text/mime/sha-256) | [fs/SPEC.md](src/fs/SPEC.md) |
+| `fs` | read dirs/files inside a worktree (path-contained), the editor's compare-and-swap text write, adopting staged native drops into `.thinkrail-drops/`, the Files tree's copy, rename, move + delete-to-trash, and the one byte classification (text/mime/sha-256) | [fs/SPEC.md](src/fs/SPEC.md) |
 | `changes` | host-owned revert of a hunk or a file's whole change in the worktree, with undo receipts | [changes/SPEC.md](src/changes/SPEC.md) |
 | `turns` | per-agent-run worktree snapshots → the change set each run produced (`workspace.turns`, `turn.changed`) | [turns/SPEC.md](src/turns/SPEC.md) |
 | `trash` | move a path to the OS trash through the bundled helpers (never `unlink`) | [trash/SPEC.md](src/trash/SPEC.md) |

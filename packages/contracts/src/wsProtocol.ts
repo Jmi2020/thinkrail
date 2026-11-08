@@ -200,6 +200,7 @@ export const SERVER_FALLBACK_PROTOCOL_VERSION = 126;
 export const MCP_USER_SERVERS_PROTOCOL_VERSION = 125;
 export const ARTIFACT_ROLES_PROTOCOL_VERSION = 124;
 export const KEYBINDINGS_PROTOCOL_VERSION = 123;
+export const DROPPED_FILES_PROTOCOL_VERSION = 123;
 export const BROWSER_VIEW_PROTOCOL_VERSION = 122;
 export const FILE_WRITE_PROTOCOL_VERSION = 122;
 export const ARTIFACTS_PROTOCOL_VERSION = 121;
@@ -526,6 +527,7 @@ export const WS_METHODS = {
 	fsMove: "fs.move",
 	fsReveal: "fs.reveal",
 	fsOpenExternally: "fs.openExternally",
+	fsAdoptDroppedFiles: "fs.adoptDroppedFiles",
 	artifactsList: "artifacts.list",
 	artifactsRestore: "artifacts.restore",
 	artifactsDiscard: "artifacts.discard",
@@ -1280,6 +1282,10 @@ export interface WsMethodMap {
 	};
 	"fs.reveal": { params: { workspaceId: string; path: string }; result: Ack };
 	"fs.openExternally": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.adoptDroppedFiles": {
+		params: { workspaceId: string; paths: string[] };
+		result: { paths: string[] };
+	};
 	"artifacts.list": { params: { workspaceId: string }; result: WorkspaceArtifactsSnapshot };
 	"artifacts.restore": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.discard": { params: { workspaceId: string; path: string }; result: Ack };
@@ -1859,6 +1865,8 @@ export type WsErrorCode =
 	| "EXTENSION_DISABLED"
 	| "UNKNOWN_EXTENSION_QUERY"
 	| "SPEECH_MODEL_ALIAS_FAILED"
+	| "DROP_SOURCE_REFUSED"
+	| "DROP_FOLDER_REFUSED"
 	| SpeechErrorCode;
 
 export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };
