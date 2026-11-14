@@ -6,6 +6,7 @@ export {
 	mimeFromPath,
 	resourceMeta,
 } from "./content";
+export { isExternalFile, MAX_EXTERNAL_FILE_BYTES, readExternalFile } from "./external";
 export {
 	readableFileSize,
 	readDir,

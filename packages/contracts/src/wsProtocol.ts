@@ -167,6 +167,7 @@ export const MAX_TERMINAL_PATH_LENGTH = 4096;
 
 export type TerminalPathTarget =
 	| { kind: "file" | "dir"; relPath: string }
+	| { kind: "externalFile"; relPath: null; absPath: string }
 	| { kind: null; relPath: null };
 
 export type TemplateReadLocation =
@@ -199,6 +200,7 @@ export const SUBAGENT_CATALOG_PROTOCOL_VERSION = 127;
 export const SERVER_FALLBACK_PROTOCOL_VERSION = 126;
 export const MCP_USER_SERVERS_PROTOCOL_VERSION = 125;
 export const ARTIFACT_ROLES_PROTOCOL_VERSION = 124;
+export const TERMINAL_EXTERNAL_LINKS_PROTOCOL_VERSION = 124;
 export const KEYBINDINGS_PROTOCOL_VERSION = 123;
 export const BROWSER_VIEW_PROTOCOL_VERSION = 122;
 export const FILE_WRITE_PROTOCOL_VERSION = 122;
@@ -520,6 +522,7 @@ export const WS_METHODS = {
 	fsReadDir: "fs.readDir",
 	fsReadFile: "fs.readFile",
 	fsWriteFile: "fs.writeFile",
+	fsReadExternalFile: "fs.readExternalFile",
 	fsCopy: "fs.copy",
 	fsDelete: "fs.delete",
 	fsRename: "fs.rename",
@@ -1255,6 +1258,10 @@ export interface WsMethodMap {
 		params: { workspaceId: string; path: string; content: string; expectHash: string | null };
 		result: FileWriteResult;
 	};
+	"fs.readExternalFile": {
+		params: { workspaceId: string; path: string };
+		result: { content: string; meta: ResourceMeta };
+	};
 	"fs.copy": {
 		params: {
 			sourceWorkspaceId: string;
@@ -1372,7 +1379,7 @@ export interface WsMethodMap {
 		result: { closed: boolean; busy: boolean };
 	};
 	"terminal.resolvePaths": {
-		params: { id: string; candidates: string[] };
+		params: { id: string; candidates: string[]; external?: boolean };
 		result: { targets: TerminalPathTarget[] };
 	};
 	"dialog.selectDirectory": { params: Record<string, never>; result: { path: string | null } };

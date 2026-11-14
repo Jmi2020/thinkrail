@@ -112,6 +112,7 @@ import {
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
+	TERMINAL_EXTERNAL_LINKS_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	TERMINAL_LINKS_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
@@ -1009,4 +1010,10 @@ test("the editor's compare-and-swap save is pinned to v122", () => {
 	expect(FILE_WRITE_PROTOCOL_VERSION).toBe(122);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FILE_WRITE_PROTOCOL_VERSION);
 	expect(WS_METHODS.fsWriteFile).toBe("fs.writeFile");
+});
+
+test("terminal links to files outside every workspace are pinned to v124", () => {
+	expect(TERMINAL_EXTERNAL_LINKS_PROTOCOL_VERSION).toBe(124);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(TERMINAL_EXTERNAL_LINKS_PROTOCOL_VERSION);
+	expect(WS_METHODS.fsReadExternalFile).toBe("fs.readExternalFile");
 });

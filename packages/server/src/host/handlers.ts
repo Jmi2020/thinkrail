@@ -393,7 +393,7 @@ import {
 	stampTerminalActivity,
 } from "./settledLifecycle";
 import { taskObservation } from "./taskAnalytics";
-import { resolveTerminalPaths } from "./terminalPaths";
+import { readTerminalExternalFile, resolveTerminalPaths } from "./terminalPaths";
 import {
 	claimItemFix,
 	clearChangesRequestedIfResolved,
@@ -1133,6 +1133,7 @@ const handlers: WsHandlers = {
 		void ensureWatch(p.workspaceId);
 		return withChangeLock(p.workspaceId, async () => writeFile(p));
 	},
+	"fs.readExternalFile": (p) => readTerminalExternalFile(p.workspaceId, p.path),
 	"fs.copy": (p) => {
 		void ensureWatch(p.destinationWorkspaceId);
 		return withChangeLock(p.destinationWorkspaceId, async () => {
@@ -1383,7 +1384,7 @@ const handlers: WsHandlers = {
 		return closeTerminalTab(p.workspaceId, p.tabKey, p.force ?? false);
 	},
 	"terminal.resolvePaths": async (p, ctx) => ({
-		targets: await resolveTerminalPaths(p.id, p.candidates, ctx.clientKey),
+		targets: await resolveTerminalPaths(p.id, p.candidates, ctx.clientKey, p.external === true),
 	}),
 	"skill.list": async (params) => {
 		const project = knownProject(params.projectId);

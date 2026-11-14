@@ -1,12 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	truncateSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import { MAX_TERMINAL_PATH_CANDIDATES, MAX_TERMINAL_PATH_LENGTH } from "@thinkrail/contracts";
+import { MAX_EXTERNAL_FILE_BYTES } from "../fs";
 import { listWorkspaceRecords } from "../workspaces";
 import {
 	locateTerminalPaths,
 	reachesForeignNetworkRoot,
+	readTerminalExternalFile,
 	resolveTerminalPaths,
 } from "./terminalPaths";
 
@@ -25,16 +36,22 @@ function locate(
 	candidates: readonly string[],
 	cwds: readonly string[] | (() => Promise<readonly string[]>) = [],
 	home = join(dataDir, "home"),
+	external = false,
 ) {
 	return locateTerminalPaths(
 		{ workspaceId: "w1", cwds: typeof cwds === "function" ? cwds : async () => cwds },
 		candidates,
-		home,
+		{ home, external },
 	);
 }
 
 const found = (kind: "file" | "dir", relPath: string) => ({ kind, relPath });
 const none = { kind: null, relPath: null };
+const externalFile = (absPath: string) => ({
+	kind: "externalFile" as const,
+	relPath: null,
+	absPath,
+});
 
 beforeEach(() => {
 	dataDir = mkdtempSync(join(tmpdir(), "trpi-terminal-paths-"));
@@ -193,6 +210,7 @@ describe("locateTerminalPaths", () => {
 });
 
 const symlinkTest = process.platform === "win32" ? test.skip : test;
+const windowsTest = process.platform === "win32" ? test : test.skip;
 
 symlinkTest("a symlink is followed only while its target stays in the workspace", async () => {
 	symlinkSync(join(root, "src"), join(root, "srclink"));
@@ -252,5 +270,175 @@ describe("resolveTerminalPaths", () => {
 				"client",
 			),
 		).rejects.toThrow("Unknown terminal");
+	});
+});
+
+describe("locateTerminalPaths with external files", () => {
+	const secret = () => externalFile(join(outside, "secret.txt"));
+	const home = () => dataDir;
+	const external = (
+		candidates: readonly string[],
+		cwds: readonly string[] = [],
+		homeDir: string = home(),
+	) => locate(candidates, cwds, homeDir, true);
+
+	test("an existing file no workspace owns is named by its absolute path", async () => {
+		expect(
+			await external(
+				[
+					join(outside, "secret.txt"),
+					"~/outside/secret.txt",
+					"secret.txt",
+					"../../outside/secret.txt",
+				],
+				[outside, join(root, "sub")],
+			),
+		).toEqual([secret(), secret(), secret(), secret()]);
+	});
+
+	test("without the flag nothing outside the workspaces is named", async () => {
+		expect(
+			await locate(
+				[join(outside, "secret.txt"), "~/outside/secret.txt", "secret.txt"],
+				[outside],
+				dataDir,
+			),
+		).toEqual([none, none, none]);
+	});
+
+	test("every answer inside the worktree is the one the plain lookup gives", async () => {
+		file(join(root, "secret.txt"), "decoy\n");
+		expect(await external(["secret.txt", "src/auth", "launcher.py"], [outside])).toEqual([
+			found("file", "secret.txt"),
+			found("dir", "src/auth"),
+			found("file", "launcher.py"),
+		]);
+	});
+
+	test("outside folders, missing paths and oversized files are not named", async () => {
+		mkdirSync(join(outside, "nested"));
+		file(join(outside, "huge.log"), "");
+		truncateSync(join(outside, "huge.log"), MAX_EXTERNAL_FILE_BYTES + 1);
+		expect(
+			await external([
+				outside,
+				join(outside, "nested"),
+				join(outside, "nope.txt"),
+				join(outside, "huge.log"),
+				"/",
+			]),
+		).toEqual([none, none, none, none, none]);
+	});
+
+	test("a path any workspace owns is never external, existing or not", async () => {
+		const nested = join(root, "packages", "app");
+		file(join(nested, "index.ts"));
+		writeFileSync(
+			join(dataDir, "projects.json"),
+			JSON.stringify([
+				{ id: "p1", name: "repo", path: root, slug: "repo", lastOpened: 1 },
+				{ id: "p2", name: "app", path: nested, slug: "app", lastOpened: 2 },
+			]),
+		);
+		expect(
+			await external([
+				join(other, "only-there.ts"),
+				join(nested, "index.ts"),
+				join(root, "missing.ts"),
+				join(other, "missing.ts"),
+			]),
+		).toEqual([none, none, none, none]);
+		expect(await external(["only-there.ts"], [other])).toEqual([none]);
+	});
+
+	test("git metadata is never external, in a workspace or anywhere else", async () => {
+		file(join(outside, "repo", ".git", "config"), "[core]\n");
+		expect(
+			await external([
+				".git/config",
+				join(root, ".git", "config"),
+				join(realpathSync(root), ".git", "config"),
+				"~/repo/.git/config",
+				root,
+				join(outside, "repo", ".git", "config"),
+			]),
+		).toEqual([none, none, none, none, none, none]);
+	});
+});
+
+symlinkTest("external files are judged by what a symlink points at", async () => {
+	symlinkSync(join(root, "launcher.py"), join(outside, "launcher.py"));
+	symlinkSync(join(root, ".git", "config"), join(outside, "gitconfig"));
+	symlinkSync(join(other, "only-there.ts"), join(outside, "theirs.ts"));
+	symlinkSync(outside, join(root, "escape"));
+	expect(
+		await locate(
+			[
+				join(outside, "launcher.py"),
+				join(outside, "gitconfig"),
+				join(outside, "theirs.ts"),
+				"escape/secret.txt",
+			],
+			[],
+			dataDir,
+			true,
+		),
+	).toEqual([
+		found("file", "launcher.py"),
+		none,
+		none,
+		externalFile(join(root, "escape", "secret.txt")),
+	]);
+});
+
+symlinkTest("a named pipe outside every workspace is not a file", async () => {
+	execFileSync("mkfifo", [join(outside, "pipe")]);
+	expect(await locate([join(outside, "pipe")], [], dataDir, true)).toEqual([none]);
+});
+
+describe("readTerminalExternalFile", () => {
+	test("reads a file no workspace owns", async () => {
+		file(join(outside, "notes.md"), "# Notes\nline 2\n");
+		expect(await readTerminalExternalFile("w1", join(outside, "notes.md"))).toMatchObject({
+			content: "# Notes\nline 2\n",
+			meta: { text: true, mime: "text/markdown" },
+		});
+	});
+
+	test("refuses a relative path, and any path an open workspace owns", async () => {
+		await expect(readTerminalExternalFile("w1", "outside/secret.txt")).rejects.toThrow(
+			"absolute path",
+		);
+		for (const path of [
+			join(root, "launcher.py"),
+			`${outside}/../repo/launcher.py`,
+			join(other, "only-there.ts"),
+		]) {
+			await expect(readTerminalExternalFile("w1", path)).rejects.toThrow(
+				"belongs to an open workspace",
+			);
+		}
+		await expect(readTerminalExternalFile("w1", join(root, ".git", "config"))).rejects.toThrow(
+			".git",
+		);
+	});
+
+	symlinkTest("refuses a symlink into a workspace", async () => {
+		symlinkSync(join(root, "launcher.py"), join(outside, "launcher.py"));
+		await expect(readTerminalExternalFile("w1", join(outside, "launcher.py"))).rejects.toThrow(
+			"belongs to an open workspace",
+		);
+	});
+
+	test("an unknown workspace is an error", async () => {
+		await expect(readTerminalExternalFile("nope", join(outside, "secret.txt"))).rejects.toThrow(
+			"Unknown workspace",
+		);
+	});
+
+	windowsTest("refuses a path on another network share before touching it", async () => {
+		await expect(
+			readTerminalExternalFile("w1", "\\\\evil.example\\share\\notes.md"),
+		).rejects.toThrow("another network share");
 	});
 });

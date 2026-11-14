@@ -285,5 +285,6 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   cross-client tab convergence, addressed-output isolation, and terminal links: a printed location opens its
   file at the line (again for an open tab, and Markdown in the Source view), a missing path and a plain click
   do nothing, a relative path resolves from the shell's `cd`, a folder (a compacted one too) reveals in
-  Files, a URL opens a window. Its output markers likewise never appear
+  Files, a file outside the workspace opens read-only at its line while an outside folder is no link, a URL
+  opens a window. Its output markers likewise never appear
   contiguously in the typed command: keystroke echo reaches the screen first, split across output batches.

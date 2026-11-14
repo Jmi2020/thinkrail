@@ -1000,7 +1000,12 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   with the written bytes' `ResourceMeta`, or `{ ok: false, reason: "stale", currentHash }` when the file no
   longer hashes to `expectHash` (`null` on either side = absent). Staleness is a typed result, not a
   `STALE_VIEW` error, because the client needs `currentHash` to offer Overwrite and an error response
-  carries only `error` + `errorCode`; escapes and non-text targets stay plain errors) / `git.*` / **`spec.graph`**
+  carries only `error` + `errorCode`; escapes and non-text targets stay plain errors; **`fs.readExternalFile`** (v124,
+  **`TERMINAL_EXTERNAL_LINKS_PROTOCOL_VERSION`**) answers the same shape for an absolute `path` to a regular
+  file that **no open workspace owns** — the read-only tab a terminal link to such a file opens. It has no
+  byte route, so a byte-only file arrives as its `meta` and an empty `content`; a relative path, a path any
+  open workspace owns (the `workspace.resolvePath` rule), anything under `.git`, anything but a regular file,
+  a path on a network root other than the worktree's, and a file over 16 MiB are refused; it has no write counterpart, and `fs.writeFile` refuses any path outside the worktree) / `git.*` / **`spec.graph`**
   (the Specs-viewer whole-graph read, per workspace) / **`todo.*`** — **`list`**/**`add`**/**`update`**/
   **`remove`**, the chat's per-session TODO plan (keyed by `workspaceId` + `sessionId`; `add` tags the
   item `origin:"user"`), plus the review ops **`review`** (approve: record `reviewed` + the sha
@@ -1025,7 +1030,16 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   workspace, or reached through an escaping symlink is never confirmed and the answer cannot probe the rest of
   the disk; the lookup never creates or provisions a workspace. An unknown id, or a PTY attached to another client
   (the attachment `write` and `resize` require), is the same error, and a malformed
-  candidate list is rejected before any candidate is looked up) / `model.list` + **`model.refresh`** (awaits the host's
+  candidate list is rejected before any candidate is looked up. With
+  **`TERMINAL_EXTERNAL_LINKS_PROTOCOL_VERSION`** (v124, a fork number below `TERMINAL_LINKS_PROTOCOL_VERSION`,
+  so a client sends it to any host it asks for path links) a client may add **`external: true`**: a candidate still
+  unconfirmed in the workspace that names, from one of the same bases, an existing regular file **no open
+  workspace owns** — not under `.git`, at most 16 MiB — is answered
+  **`{ kind: "externalFile", relPath: null, absPath }`**, `absPath` being the absolute path as printed and
+  what `fs.readExternalFile` takes. The flag only turns `null` answers into external ones, so every answer
+  without it is unchanged; a path another workspace owns stays `null`, and outside folders are never
+  confirmed. The new `kind` keeps the union one an older reader can't mistake for a worktree file, and an
+  older client never sends the flag, so it never sees one) / `model.list` + **`model.refresh`** (awaits the host's
   single-flighted catalog refresh and returns **`RefreshedModels`** — the post-refresh list plus
   **`complete`**, whether that pass settled inside the host's capped wait, since only a settled list is
   authoritative; `force` bypasses pi's 4h freshness throttle, so a user-initiated refresh actually fetches) /

@@ -479,8 +479,9 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   candidates, `realpath`s each root and probes each root's case folding once, however many paths it holds.
   It never ensures, creates or provisions anything; `resolveWorkspacePath` is the one caller that ensures the
   Default it won. The terminal's link lookup (`terminal.resolvePaths`, composed by `host`) runs every path a
-  printed candidate could mean through it and keeps only answers owned by the terminal's own workspace, so a
-  deep link and a terminal link can never disagree about which workspace a path belongs to.
+  printed candidate could mean through it and keeps only answers owned by the terminal's own workspace (and,
+  for its read-only outside-file links, only paths it answers `null` for), so a deep link and a terminal
+  link can never disagree about which workspace a path belongs to.
 - **Lifecycle events:** every membership mutation — `createWorkspace` (`created`), `renameWorkspace`
   (`updated`, the agent's `set_title` included since it goes through it), `forgetWorkspace`
   (`removed`) — emits a `WorkspaceLifecycleEvent` through an **injected publisher** (`setWorkspacePublisher`,

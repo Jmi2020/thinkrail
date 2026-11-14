@@ -52,7 +52,16 @@ classification every content read in the host shares. Agent and review writes ar
   workspace lookup: `"file"` or `"dir"` for what the path names after following its contained symlink chain,
   `null` for anything `readFile`/`readDir` would refuse (an escape, `.git`) or that is missing or neither — the
   terminal's link lookup (`terminal.resolvePaths`, composed by `host`) asks it whether a printed path its
-  workspace owns exists. This module owns the path safety and the one atomic write primitive,
+  workspace owns exists. **`isExternalFile(path)`** / **`readExternalFile(path)`** (`external.ts`) are the
+  reads behind a terminal link to a file *outside* every workspace: an absolute path only, nothing whose
+  resolved or real path has a `.git` segment (any case; on Windows the real path is also taken by its on-disk
+  spelling, `realpathSync.native`, so NTFS aliases such as `GIT~1` are refused as below), a regular file only
+  and at most **`MAX_EXTERNAL_FILE_BYTES`** (16 MiB). The read opens the real path
+  `O_RDONLY | O_NONBLOCK | O_NOCTTY` and checks the open descriptor with `fstat` before reading, so a FIFO or
+  device swapped in after the check never blocks the host and a file grown past the cap is refused
+  (`FILE_TOO_LARGE`); its answer is `readFile`'s `{ content, meta }`, an empty `content` for a byte-only
+  file. This module does not know which paths an open workspace owns — `host` refuses those through
+  `workspaces` before calling it. This module owns the path safety and the one atomic write primitive,
   **`writeFileAtomic(abs, bytes, mode)`** (a temp file in the same directory, the mode applied, then
   `rename` — a crash leaves the old file or the new one, never a truncated one; missing parent
   directories are created); its callers own the streaming and decide what to write. The `.git` segment is refused in the path as given and again in the symlink-resolved path. On
@@ -172,7 +181,8 @@ classification every content read in the host shares. Agent and review writes ar
   `null` bytes as absence (`hash`/`byteLength` null, `text: true` — nothing to decode, and the empty
   string it pairs with is valid text).
 - **Public surface (barrel):** `readDir`, `readFile`, `writeFile`, `writeFileAtomic`, `readableFileSize`,
-  `resolveWorktreeFile`, `resolveWorktreeEntry`, `workspaceRelativePath`, `worktreeEntryKind`,
+  `resolveWorktreeFile`, `resolveWorktreeEntry`, `workspaceRelativePath`, `worktreeEntryKind`, `isExternalFile`,
+  `readExternalFile`, `MAX_EXTERNAL_FILE_BYTES`,
   `copyWorktreeEntry`, `deleteWorktreeEntry`, `renameWorktreeEntry`, `moveWorktreeEntry`,
   `classifyBytes`, `CONTENT_SNIFF_BYTES`, `mimeFromPath`,
   `hashBytes`, `decodeText`, `resourceMeta`.

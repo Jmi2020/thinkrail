@@ -1106,8 +1106,19 @@ enabled/confirmed choice before entering analytics attribution.
   case folding, `.git` and the root itself are decided once for both — and a match counts only when the
   terminal's own workspace owns it: a path in another workspace, a project opened inside the worktree
   included, is out of scope rather than opened in the wrong one. `fs`' `worktreeEntryKind` then confirms it
-  exists under the root and says file or folder; the first base where it exists wins. Nothing here ensures,
-  creates or provisions a workspace. None of the three features imports another.
+  exists under the root and says file or folder; the first base where it exists wins. With the request's
+  `external` flag (v124) a candidate that found nothing in the workspace is tried once more over the same
+  absolute paths (so a foreign network root is already gone): the first one **no open workspace owns** (`matchWorkspacePaths` answers `null`) that `fs`'
+  `isExternalFile` accepts is answered `externalFile` by that absolute path. A matcher `null` also covers a
+  workspace's `.git` and its root, which `isExternalFile` refuses as `.git` / not a file; a path another
+  workspace owns is never external; the flag rides the same request, so only the attached client gets an
+  external answer. **`readTerminalExternalFile`** (`fs.readExternalFile`, which names a workspace and no
+  terminal, so there is no attachment to check — like `fs.readFile`) re-checks the
+  same rule on every read — known workspace, absolute path, `path.resolve`d before matching so a `..`
+  spelling cannot slip past the matcher's `..` refusal, not on a network root other than the worktree's
+  (refused before the matcher or any other filesystem call), owned by no open workspace — then reads through
+  `fs`' `readExternalFile`. It is not bound to what a terminal printed: any client may read any such file. Nothing here ensures, creates or provisions a workspace. None of the three features
+  imports another.
 
 - **Settled-lifecycle wiring (`settledLifecycle.ts`).** The host is where the three activity sources meet the
   `workspaces` writers: the normalized session-state publisher stamps `recordWorkspaceActivity(record.workspaceId)`

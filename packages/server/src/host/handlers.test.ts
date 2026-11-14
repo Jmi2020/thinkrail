@@ -279,6 +279,61 @@ test.skipIf(process.platform === "win32")(
 	},
 );
 
+test("terminal.resolvePaths names a file outside every workspace only when asked, and fs.readExternalFile reads it", async () => {
+	writeFileSync(join(dataDir, "notes.md"), "# Notes\nline 2\n");
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([{ id: "w1", projectId: "p1", name: "w1", worktreePath: repo, createdAt: 1 }]),
+	);
+	try {
+		const { id } = (await handleRequest(
+			"terminal.attach",
+			{ workspaceId: "w1", tabKey: "external-links" },
+			CTX,
+		)) as { id: string };
+		const candidates = [join(dataDir, "notes.md"), dataDir, "README.md"];
+		expect(await handleRequest("terminal.resolvePaths", { id, candidates }, CTX)).toEqual({
+			targets: [
+				{ kind: null, relPath: null },
+				{ kind: null, relPath: null },
+				{ kind: "file", relPath: "README.md" },
+			],
+		});
+		await expect(
+			handleRequest(
+				"terminal.resolvePaths",
+				{ id, candidates, external: true },
+				{ clientKey: "another-client" },
+			),
+		).rejects.toThrow("Unknown terminal");
+		expect(
+			await handleRequest("terminal.resolvePaths", { id, candidates, external: true }, CTX),
+		).toEqual({
+			targets: [
+				{ kind: "externalFile", relPath: null, absPath: join(dataDir, "notes.md") },
+				{ kind: null, relPath: null },
+				{ kind: "file", relPath: "README.md" },
+			],
+		});
+		expect(
+			await handleRequest(
+				"fs.readExternalFile",
+				{ workspaceId: "w1", path: join(dataDir, "notes.md") },
+				CTX,
+			),
+		).toMatchObject({ content: "# Notes\nline 2\n", meta: { text: true, mime: "text/markdown" } });
+		await expect(
+			handleRequest(
+				"fs.readExternalFile",
+				{ workspaceId: "w1", path: join(repo, "README.md") },
+				CTX,
+			),
+		).rejects.toThrow("belongs to an open workspace");
+	} finally {
+		resetTerminalState();
+	}
+});
+
 test("file mutation handlers invalidate watcher-ignored paths after success", async () => {
 	const directory = join(repo, "node_modules", "demo");
 	mkdirSync(directory, { recursive: true });

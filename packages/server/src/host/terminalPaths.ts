@@ -3,9 +3,10 @@ import { isAbsolute, join, type ParsedPath, parse, resolve, sep } from "node:pat
 import {
 	MAX_TERMINAL_PATH_CANDIDATES,
 	MAX_TERMINAL_PATH_LENGTH,
+	type ResourceMeta,
 	type TerminalPathTarget,
 } from "@thinkrail/contracts";
-import { worktreeEntryKind } from "../fs";
+import { isExternalFile, readExternalFile, worktreeEntryKind } from "../fs";
 import { terminalCwds } from "../terminal";
 import { getWorkspace, matchWorkspacePaths } from "../workspaces";
 
@@ -56,9 +57,10 @@ export function reachesForeignNetworkRoot(
 export async function locateTerminalPaths(
 	scope: TerminalPathScope,
 	candidates: readonly string[],
-	home: string = homedir(),
+	options: { home?: string; external?: boolean } = {},
 ): Promise<TerminalPathTarget[]> {
 	const root = getWorkspace(scope.workspaceId).worktreePath;
+	const home = options.home ?? homedir();
 	const expanded = candidates.map((candidate) => expandHome(candidate, home));
 	const cwds = expanded.every((path) => isAbsolute(path))
 		? []
@@ -72,14 +74,16 @@ export async function locateTerminalPaths(
 	const tried = [...new Set(attempts.flat())];
 	const owners = await matchWorkspacePaths(tried);
 	const ownerOf = new Map(tried.map((path, index) => [path, owners[index] ?? null]));
-	return attempts.map((paths) => {
+	return attempts.map((paths): TerminalPathTarget => {
 		for (const path of paths) {
 			const owner = ownerOf.get(path);
 			if (!owner || owner.workspace?.id !== scope.workspaceId) continue;
 			const kind = worktreeEntryKind(root, owner.relativePath);
 			if (kind) return { kind, relPath: owner.relativePath };
 		}
-		return NO_TARGET;
+		if (options.external !== true) return NO_TARGET;
+		const outside = paths.find((path) => ownerOf.get(path) === null && isExternalFile(path));
+		return outside ? { kind: "externalFile", relPath: null, absPath: outside } : NO_TARGET;
 	});
 }
 
@@ -87,9 +91,27 @@ export async function resolveTerminalPaths(
 	id: string,
 	candidates: unknown,
 	caller: string,
+	external = false,
 ): Promise<TerminalPathTarget[]> {
 	assertPathCandidates(candidates);
 	const scope = terminalCwds(id, caller);
 	if (!scope) throw new Error("Unknown terminal");
-	return locateTerminalPaths(scope, candidates);
+	return locateTerminalPaths(scope, candidates, { external });
+}
+
+export async function readTerminalExternalFile(
+	workspaceId: string,
+	path: string,
+): Promise<{ content: string; meta: ResourceMeta }> {
+	const root = getWorkspace(workspaceId).worktreePath;
+	if (typeof path !== "string" || !isAbsolute(path)) {
+		throw new Error("An external file is read by its absolute path");
+	}
+	const abs = resolve(path);
+	if (reachesForeignNetworkRoot(abs, root)) {
+		throw new Error("A path on another network share is not read");
+	}
+	const [owner] = await matchWorkspacePaths([abs]);
+	if (owner) throw new Error("The path belongs to an open workspace");
+	return readExternalFile(abs);
 }
