@@ -69,6 +69,10 @@ test("the Plan chip and Shift+Tab in an empty composer toggle plan mode; a draft
 	await expect(input).toHaveAttribute("placeholder", /Plan mode/);
 	await expect.poll(() => hostPlanMode(page, workspace.id, sessionId)).toBe(true);
 
+	// The chip's tooltip sits over the composer and Radix keeps it open while the pointer heads toward it;
+	// move the pointer away the way a mouse does (in steps; a single jump never closes it) before clicking.
+	await page.mouse.move(2, 2, { steps: 15 });
+	await expect(page.getByRole("tooltip")).toHaveCount(0);
 	await input.click();
 	await expect(input).toHaveValue("");
 	await page.keyboard.press("Shift+Tab");
