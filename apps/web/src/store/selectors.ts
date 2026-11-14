@@ -1331,6 +1331,7 @@ export function selectActiveFilePath(
 	workspaceId: string,
 ): string | null {
 	const tab = selectActiveEditorTab(state, workspaceId);
+	if (tab?.kind === "file" && tab.external) return null;
 	return tab?.kind === "file" || tab?.kind === "diff" ? normalizePath(tab.path) : null;
 }
 

@@ -357,7 +357,11 @@ function isWorkspaceView(value: unknown): value is WorkspaceViewState {
 		}
 		switch (tab.kind) {
 			case "file":
-				return hasOnlyKeys(tab, ["kind", "id", "name", "path"]) && typeof tab.path === "string";
+				return (
+					hasOnlyKeys(tab, ["kind", "id", "name", "path", "external"]) &&
+					typeof tab.path === "string" &&
+					(tab.external === undefined || tab.external === true)
+				);
 			case "diff":
 				return (
 					typeof tab.path === "string" &&

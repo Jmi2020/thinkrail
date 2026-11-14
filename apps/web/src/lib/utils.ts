@@ -33,7 +33,7 @@ type LayoutDiffScopeInput =
 	| { kind: "turn"; id: string };
 
 type LayoutResourceIdentityInput =
-	| { kind: "file"; path: string }
+	| { kind: "file"; path: string; external?: true | undefined }
 	| { kind: "diff"; path: string; before?: undefined; scope: LayoutDiffScopeInput }
 	| { kind: "diff"; path: string; before: string }
 	| { kind: "changes"; scope: LayoutDiffScopeInput }
@@ -82,7 +82,7 @@ export function isPreviewCompatibleTabKind(kind: string): boolean {
 export function layoutResourceIdentity<T extends LayoutResourceIdentityInput>(tab: T): string {
 	switch (tab.kind) {
 		case "file":
-			return tupleKey("layout-resource", "file", tab.path);
+			return tupleKey("layout-resource", tab.external ? "external-file" : "file", tab.path);
 		case "diff":
 			return tab.before === undefined
 				? tupleKey(

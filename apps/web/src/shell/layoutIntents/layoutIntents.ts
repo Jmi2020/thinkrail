@@ -159,7 +159,13 @@ export function placeTerminalForIntent(
 export function toLayoutTab(tab: EditorTab): LayoutCenterTab | null {
 	switch (tab.kind) {
 		case "file":
-			return { kind: "file", id: tab.id, name: tab.name, path: tab.path };
+			return {
+				kind: "file",
+				id: tab.id,
+				name: tab.name,
+				path: tab.path,
+				...(tab.external ? { external: true } : {}),
+			};
 		case "diff":
 			return isFileComparison(tab)
 				? { kind: "diff", id: tab.id, name: tab.name, path: tab.path, before: tab.before }

@@ -1,16 +1,13 @@
-import { RiSaveLine as Save } from "@remixicon/react";
+import { RiLockLine as Lock, RiSaveLine as Save } from "@remixicon/react";
 import type { ResourceMeta } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import {
-	describeResource,
 	editingSession,
 	LFS_POINTER_MIME,
-	PENDING_TEXT_META,
 	RendererToggles,
 	RendererView,
 	type ResourceEditing,
 	rendererImplementationKey,
-	resourceContent,
 	UnplacedReviewStrip,
 	useRendererSelection,
 } from "@thinkrail/resource-renderers";
@@ -22,13 +19,18 @@ import { Suspense, useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { isPhoneViewport } from "../lib";
 import type { FileTab } from "../store";
 import { selectWorkspaceById, toast, useAppStore } from "../store";
-import { getTransport, supportsFileWrite } from "../transport";
+import { supportsFileWrite } from "../transport";
 import { editorPathsText, hasPathDrag } from "./dragPaths";
 import { notifyRefusedPaths, pathDragContext, readTreeDrag } from "./dragPathsStore";
 import { FileConflictBanner } from "./FileConflictBanner";
 import { fileEditSessionKey } from "./fileEditSessions";
 import { OpenInBrowserButton, useOpensInBrowser } from "./OpenInBrowserButton";
-import { resourceBytesUrl, useResetViewStateOnImplementationChange } from "./resourcePane";
+import { readFileTab } from "./openTabs";
+import {
+	fileTabContent,
+	fileTabResource,
+	useResetViewStateOnImplementationChange,
+} from "./resourcePane";
 import { reviewFlagFor } from "./reviewModel";
 import { SendReviewButton } from "./SendReviewButton";
 import { saveFileTab } from "./saveFileTab";
@@ -54,25 +56,25 @@ function currentEdit(tab: FileTab): FileTab["edit"] {
 
 export function FilePane({ tab }: { tab: FileTab }) {
 	const t = useT();
+	const external = tab.external === true;
 	const setTabRenderer = useAppStore((state) => state.setTabRenderer);
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const review = useFileReview(tab.workspaceId, tab.path, "inline");
 	const reviewable = useAppStore(
-		(state) => selectWorkspaceById(state, tab.workspaceId)?.kind !== "chat",
+		(state) => !external && selectWorkspaceById(state, tab.workspaceId)?.kind !== "chat",
 	);
 	const reviewComments = useAppStore(
 		(state) => state.reviewsByWorkspace[tab.workspaceId]?.comments,
 	);
 	const fileHasDraft = useMemo(
-		() => reviewFlagFor(reviewComments, tab.path) === "draft",
-		[reviewComments, tab.path],
+		() => !external && reviewFlagFor(reviewComments, tab.path) === "draft",
+		[external, reviewComments, tab.path],
 	);
 
 	const sessionKey = fileEditSessionKey(tab.workspaceId, tab.id);
 	const discardOnApply = useRef(false);
 	const { reload } = useLiveTabContent(tab, {
-		read: () =>
-			getTransport().request("fs.readFile", { workspaceId: tab.workspaceId, path: tab.path }),
+		read: () => readFileTab(tab.workspaceId, tab),
 		applyFresh: ({ content, meta }, tick) => {
 			const store = useAppStore.getState();
 			if (discardOnApply.current) {
@@ -87,19 +89,27 @@ export function FilePane({ tab }: { tab: FileTab }) {
 				.getState()
 				.updateFileTabContent(tab.workspaceId, tab.id, tab.content, undefined, tick),
 	});
+	useEffect(() => {
+		if (external) reload();
+	}, [external, reload]);
 
 	const resource = useMemo(
-		() => describeResource(tab.workspaceId, tab.path, tab.meta ?? PENDING_TEXT_META),
-		[tab.workspaceId, tab.path, tab.meta],
+		() =>
+			fileTabResource({
+				workspaceId: tab.workspaceId,
+				path: tab.path,
+				...(tab.meta ? { meta: tab.meta } : {}),
+				...(external ? { external: true } : {}),
+			}),
+		[external, tab.workspaceId, tab.path, tab.meta],
 	);
 	const { mobile, candidates, renderer, implementationKey, placedThreadIds, onPlacedThreadIds } =
 		useRendererSelection(resource, "view", tab.rendererId);
 	useResetViewStateOnImplementationChange(tab.workspaceId, tab.id, implementationKey);
-	const content = resourceContent(tab.content, tab.meta, () =>
-		resourceBytesUrl(tab.workspaceId, tab.path),
-	);
+	const content = fileTabContent(tab);
 	const reviews = reviewable ? [review.worktree] : [];
-	const editable = !mobile && canWriteFiles(protocolVersion) && isWritableText(tab.meta);
+	const editable =
+		!external && !mobile && canWriteFiles(protocolVersion) && isWritableText(tab.meta);
 	const editing: ResourceEditing | undefined = editable
 		? {
 				session: sessionKey,
@@ -162,7 +172,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 		pane.addEventListener("keydown", onKeyDown);
 		return () => pane.removeEventListener("keydown", onKeyDown);
 	}, []);
-	const opensInBrowser = useOpensInBrowser(tab.path);
+	const opensInBrowser = useOpensInBrowser(tab.path) && !external;
 	const showToolbar = candidates.length >= 2 || fileHasDraft || opensInBrowser || editable;
 	const saveViewState = (state: unknown) => {
 		const current = useAppStore
@@ -179,13 +189,24 @@ export function FilePane({ tab }: { tab: FileTab }) {
 
 	return (
 		<div ref={paneRef} data-file-pane className="flex h-full min-h-0 flex-col">
+			{external ? (
+				<div
+					data-testid="external-file-note"
+					title={tab.path}
+					className="flex h-32 shrink-0 items-center gap-8 border-border-default border-b bg-container-header-bg px-12 tr-text-metadata text-text-muted"
+				>
+					<Lock aria-hidden className="size-14 shrink-0" />
+					<span className="shrink-0">{t("panels.filePane.externalNote")}</span>
+					<span className="min-w-0 truncate">{tab.path}</span>
+				</div>
+			) : null}
 			{showToolbar ? (
 				<Toolbar
 					data-testid="resource-view-toggle"
 					aria-label={t("panels.filePane.resourceView")}
 					className="flex h-32 shrink-0 items-center justify-end gap-4 border-border-default border-b bg-container-header-bg px-12"
 				>
-					<OpenInBrowserButton workspaceId={tab.workspaceId} path={tab.path} />
+					{external ? null : <OpenInBrowserButton workspaceId={tab.workspaceId} path={tab.path} />}
 					{editable ? (
 						<Button
 							variant="outline"
@@ -199,7 +220,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 							{t("panels.filePane.save")}
 						</Button>
 					) : null}
-					<SendReviewButton workspaceId={tab.workspaceId} path={tab.path} />
+					{external ? null : <SendReviewButton workspaceId={tab.workspaceId} path={tab.path} />}
 					<RendererToggles
 						candidates={candidates}
 						renderer={renderer}
@@ -207,7 +228,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 					/>
 				</Toolbar>
 			) : null}
-			{tab.edit?.conflict ? (
+			{!external && tab.edit?.conflict ? (
 				<FileConflictBanner
 					deleted={tab.edit.conflict.diskHash === null}
 					onReload={reloadFromDisk}

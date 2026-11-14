@@ -134,6 +134,8 @@ not this module; the theme-aware highlighter remains app-local.
   splits or aliases it). **`isMessageKey(key)`** guards a persisted string as a `MessageKey` of the bundled
   English catalog (a plural family by its base key), so a stored panel title key is translated only while
   this build still has it.
+  A file tab marked `external` (a read-only file outside every workspace, named by its absolute path) keys
+  under its own `external-file` kind, so it never aliases a workspace file tab of the same path.
   **`nullProto<T>(...sources)`** builds every prototype-free dictionary (id-keyed maps whose keys may be
   `__proto__` or `constructor`): it merges sources onto `Object.create(null)` and type-checks each source
   against `T`, so no call site casts an `any` result. TS widens a union-typed computed key (`{ [area]: v }`)

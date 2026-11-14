@@ -310,7 +310,9 @@ pane (Changes, Review)`, at most three names then `+N`, `(empty)` when it has no
 a tab's menu lists only commands that can ever apply to it: tools carry no center-only items (keep
 preview, the four splits) and auxiliary terminals carry no splits. File and diff tabs add **Copy path**
 and **Copy relative path** in a separate group; other kinds omit them. The same group offers the
-shell-injected **Reveal in Finder / Show in Explorer / Reveal in file manager** action. It identifies
+shell-injected **Reveal in Finder / Show in Explorer / Reveal in file manager** action. A file tab marked
+`external` (a read-only file outside the workspace named by its absolute path) has no relative path and
+the host reveals only worktree entries, so it offers Copy path only. It identifies
 the clicked file or diff tab's current worktree path without selecting or keeping it. The menu stays
 text-only. The shell injects its label, availability reason and path callback, and omits it for a host
 that predates it; layout imports no store or transport. Copying

@@ -864,7 +864,10 @@ again, and when a renderer id is named switches the tab to it (dropping the opaq
 renderer, which reports the `tick` it applied; **`clearFileTabReveal(workspaceId, id, tick)`** then drops
 the reveal (only while it still carries that tick, so a newer reveal survives), so a remount restores the
 tab's saved `viewState` instead of jumping back to the hit. Like `rendererId` and `viewState`, the reveal
-lives only in this client's tab cache, never in the persisted layout document.
+lives only in this client's tab cache, never in the persisted layout document. A `FileTab` with
+**`external: true`** names a read-only file outside every workspace by its absolute `path` (opened by
+`panels`' `openExternalFileInTab`); the marker is part of the tab's resource identity and of its persisted
+layout tab.
 A dirty `FileTab` carries **`edit: { conflict? }`** — present exactly while the tab has unsaved edits
 (the selector `selectDirtyFileTabIdentities` lists those tabs' layout identities for the tab strip's dot).
 The draft text is **not** in the store: it is the editor's retained Monaco model
@@ -879,7 +882,7 @@ editor's call (the user may have typed while the save was in flight), reported b
 `setFileTabDirty`. `setFileTabConflict(workspaceId, id, diskHash)` records `conflict: { diskHash }` (`null` =
 deleted on disk) on a dirty tab, and a read whose hash is the base again clears it. A read with no `meta`
 only advances a dirty tab's tick. Dirtiness is memory
-only, like the rest of the tab cache. Diff-only presentation keeps
+only, like the rest of the tab cache. An external tab is read-only and never becomes dirty. Diff-only presentation keeps
 `view` split|inline via
 `setDiffTabView` (an explicit user choice; absent means the pane adapts to its width) and
 `ignoreWhitespace` via `setDiffTabIgnoreWhitespace`. Automatic layout never writes this field, so a
@@ -961,7 +964,8 @@ choice while it is offered, else Outputs when **`selectArtifactOutputsOffered`**
 chat divider's artifacts chip lists (`published`, `results` or `all`).
 **`pasteIntoComposer(sessionId, text)`** (Artifacts' Mention in chat) applies the same composer edit an
 extension's `pasteToEditor` request does, so both paste at the caret the same way.
-**`selectActiveFilePath`** is the path of the active file or diff tab, else `null`.
+**`selectActiveFilePath`** is the path of the active file or diff tab, else `null` — also `null` for an
+`external` file tab, which the Files tree cannot show.
 **`diffScopeByWorkspace`** + **`setDiffScope(workspaceId, scope)`** hold *what* each workspace's Changes
 panel is diffing (read through **`selectDiffScope`**, which defaults to the shared, referentially stable
 `BRANCH_SCOPE`); keyed **per workspace**, not app-wide like `changesView`, because a scope belongs to that

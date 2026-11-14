@@ -3681,7 +3681,12 @@ menu has closed, because a closing menu returns focus to its row; disabled
   `store.revealFolderInFiles`. Paths need a host at `TERMINAL_LINKS_PROTOCOL_VERSION` and a live PTY id —
   `resolveTerminalPaths` sends nothing otherwise, so an older host links URLs only. The host answers only
   the client the PTY is attached to. On a Windows host there is no process-table lookup, so a relative path
-  resolves against the worktree root only (not the shell's `cd`).
+  resolves against the worktree root only (not the shell's `cd`). The request also carries
+  `external: true` (`TERMINAL_EXTERNAL_LINKS_PROTOCOL_VERSION`, a fork number below
+  `TERMINAL_LINKS_PROTOCOL_VERSION`, so it rides the same gate), so a printed path to an existing **file no
+  open workspace owns** (another checkout, `~/.claude/…`) links too and opens through
+  `openExternalFileInTab` (below); a path another open workspace owns, an outside folder and anything under
+  `.git` never link. A host without the lookup ignores the flag and links nothing outside.
   **Parsing** (`terminalLinkParse.parseTerminalLinks`, pure) over-collects and lets the host decide: any
   http(s) URL; a `file://` URL (its path decoded segment by segment with `decodeURIComponent`, so `%23` and
   `%3F` come back as `#` and `?`; a malformed escape is no link); Python's `File "x.py", line 12`; a quoted
@@ -3715,6 +3720,27 @@ menu has closed, because a closing menu returns focus to its row; disabled
   helpers approach a link from its neighbouring cell for this reason). The
   host resolves a relative path from the directory of the program that printed it and confirms only
   entries its own workspace owns ([[submodule-server-terminal]], `host`'s terminal link lookup).
+- **Files outside every workspace open read-only.** `openTabs.openExternalFileInTab(workspaceId, absPath,
+  intent, at?)` opens a `FileTab` marked **`external: true`** whose `path` is the absolute path, `name` its
+  basename and id `tupleKey("external-file", workspaceId, path)` — the workspace is the one whose terminal
+  printed it, and the `external-file` identity kind keeps it from ever aliasing a workspace file tab. It
+  always reads first (`fs.readExternalFile`, through the shared `readFileTab`), so a re-open refreshes an open
+  tab's content before re-revealing it; a position works like `openFileAtLine`'s (`revealFileTab` naming the
+  Source renderer). There is no watcher outside the workspace: `FilePane` re-reads an external tab whenever
+  it mounts, and the workspace-tick live reload still applies (an outside path never matches a changed
+  path, so it rarely reads). The pane is never editable — `FilePane` leaves it out of `editable`, so it
+  gets no editing session, Save, `Mod+S` or conflict banner even with a forged dirty marker
+  (`FilePane.test.tsx`), and `fs.writeFile` refuses its path anyway — shows a one-line
+  **"Outside this workspace · read only"** note with the path, takes no review comments (`reviewable` is
+  false: no review surface, unplaced strip or send button — review anchors are worktree paths), and fetches
+  no bytes: `resourcePane.fileTabResource` drops a byte-only file's media type and `fileTabContent` gives it
+  no URL, so it renders the binary placeholder rather than asking the host's worktree-only `/files` route.
+  It never drives the Files tree or the Specs panel's active file (`selectActiveFilePath` is `null` for it),
+  and offers no **Open in browser** (the host's view route serves worktree files only).
+  Relative links and images *inside* an outside Markdown/HTML preview resolve as workspace paths and so do
+  not load; the Source view is unaffected. The tab tooltip is the absolute path, its tab menu copies only
+  that path (no relative path, no file-manager reveal — `fs.reveal` is worktree-only), and the layout tab
+  persists the marker, so a restore reads it through `fs.readExternalFile`.
 - **Korean IME replacement bridge (WebKit).** WebKit — Safari and the desktop app's WKWebView — drives
   the macOS Korean input method without `composition*` events: a syllable's first jamo lands as an
   `insertText` input, every re-composition of it (`ㄱ`→`가`→`간`) as `insertReplacementText`, the next

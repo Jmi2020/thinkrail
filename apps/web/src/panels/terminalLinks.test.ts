@@ -262,6 +262,24 @@ describe("createTerminalLinkProvider", () => {
 		expect(h.opened).toEqual([{ kind: "dir", path: "src" }]);
 	});
 
+	test("a file outside the workspace opens by its absolute path, at the printed line", async () => {
+		const printed = "/Users/me/notes/SOUL.md";
+		const h = harness([row(`${printed}:12:3 ~/x.md`, false, 60)], (candidate) =>
+			candidate === printed
+				? { kind: "externalFile", relPath: null, absPath: printed }
+				: candidate === "~/x.md"
+					? { kind: "externalFile", relPath: null, absPath: "/Users/me/x.md" }
+					: missing,
+		);
+		const links = await h.linksAt(1);
+		expect(links?.map((link) => link.text)).toEqual([`${printed}:12:3`, "~/x.md"]);
+		for (const link of links ?? []) link.activate(click(true), link.text);
+		expect(h.opened).toEqual([
+			{ kind: "externalFile", path: printed, line: 12, column: 3 },
+			{ kind: "externalFile", path: "/Users/me/x.md" },
+		]);
+	});
+
 	test("a host that cannot answer leaves only URLs", async () => {
 		const h = harness([row("a.ts https://x.dev")]);
 		h.setResolve(() => Promise.reject(new Error("Unknown terminal")));

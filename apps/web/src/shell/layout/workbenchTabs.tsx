@@ -626,7 +626,11 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 			tabIndex={rail ? rail.tabIndex : active ? 0 : -1}
 			{...dragListeners}
 			title={
-				rail ? undefined : preview ? t("workbench.tab.previewTitle") : (chatTitle?.tooltip ?? name)
+				rail
+					? undefined
+					: preview
+						? t("workbench.tab.previewTitle")
+						: (chatTitle?.tooltip ?? (tab.kind === "file" && tab.external ? tab.path : name))
 			}
 			onFocus={rail?.onFocus}
 			onClick={rail ? rail.onActivate : selectFromClick}

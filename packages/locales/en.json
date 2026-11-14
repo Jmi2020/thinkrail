@@ -1334,6 +1334,7 @@
 	"panels.fileConflict.overwrite": "Overwrite",
 	"panels.fileConflict.reload": "Reload",
 	"panels.fileConflict.reloadFailed": "Couldn't reload {{name}}",
+	"panels.filePane.externalNote": "Outside this workspace · read only",
 	"panels.filePane.resourceView": "Resource view",
 	"panels.filePane.save": "Save",
 	"panels.filePane.saveFailed": "Couldn't save {{name}}",

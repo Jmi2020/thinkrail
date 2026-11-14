@@ -195,6 +195,27 @@ describe("tabActions", () => {
 		).not.toContain("tab.revealInFileManager");
 	});
 
+	test("a file outside the workspace copies only its absolute path and offers no reveal", () => {
+		const outside: LayoutCenterTab = {
+			kind: "file",
+			id: "outside",
+			name: "SOUL.md",
+			path: "/elsewhere/SOUL.md",
+			external: true,
+		};
+		const fileReveal = { label: "Reveal in Finder", run: () => {} };
+		const actions = actionsFor(
+			documentWith({
+				center: { kind: "group", id: "center-a", tabs: [file("a1"), outside] },
+			}),
+			outside,
+			{ fileReveal },
+		);
+		const copies = actions.filter((action) => action.section === "copy");
+		expect(copies.map((action) => action.id)).toEqual(["tab.copyPath"]);
+		expect(copies[0]?.effect).toEqual({ kind: "copy", text: "/elsewhere/SOUL.md" });
+	});
+
 	test("a singleton tool gets no center-only commands and is never closed as a tab", () => {
 		const actions = actionsFor(documentWith(), toolTab("projects"));
 		const all = actions.map((action) => action.id);

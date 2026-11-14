@@ -1,6 +1,13 @@
 import { WORKSPACE_VIEW_ROUTE } from "@thinkrail/contracts";
+import {
+	describeResource,
+	PENDING_TEXT_META,
+	type ResourceContent,
+	type ResourceDescriptor,
+	resourceContent,
+} from "@thinkrail/resource-renderers";
 import { useEffect, useRef } from "react";
-import { useAppStore } from "../store";
+import { type FileTab, useAppStore } from "../store";
 import { getTransport } from "../transport";
 
 export const FILES_ROUTE = "/files";
@@ -28,6 +35,21 @@ export function isBrowserPage(path: string): boolean {
 
 export function openInBrowser(workspaceId: string, path: string): void {
 	window.open(resourceViewUrl(workspaceId, path), "_blank", "noopener,noreferrer");
+}
+
+type FileTabResource = Pick<FileTab, "workspaceId" | "path" | "meta" | "external">;
+
+export function fileTabResource(tab: FileTabResource): ResourceDescriptor {
+	const described = describeResource(tab.workspaceId, tab.path, tab.meta ?? PENDING_TEXT_META);
+	if (!tab.external || described.text) return described;
+	const { mime: _mime, ...bytesOnly } = described;
+	return bytesOnly;
+}
+
+export function fileTabContent(tab: FileTabResource & Pick<FileTab, "content">): ResourceContent {
+	return resourceContent(tab.content, tab.meta, () =>
+		tab.external ? null : resourceBytesUrl(tab.workspaceId, tab.path),
+	);
 }
 
 export function useResetViewStateOnImplementationChange(

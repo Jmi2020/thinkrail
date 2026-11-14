@@ -310,15 +310,17 @@ function fileActions(
 	{ tab, worktreePath, fileReveal }: TabActionContext,
 ): TabAction[] {
 	if (tab.kind !== "file" && tab.kind !== "diff") return [];
+	const copyPath: TabAction = {
+		id: "tab.copyPath",
+		section: "copy",
+		surface: "both",
+		label: t("workbench.tab.copyPath"),
+		testId: "tab-copy-path",
+		effect: { kind: "copy", text: joinWorkspacePath(worktreePath, tab.path) },
+	};
+	if (tab.kind === "file" && tab.external) return [copyPath];
 	const actions: TabAction[] = [
-		{
-			id: "tab.copyPath",
-			section: "copy",
-			surface: "both",
-			label: t("workbench.tab.copyPath"),
-			testId: "tab-copy-path",
-			effect: { kind: "copy", text: joinWorkspacePath(worktreePath, tab.path) },
-		},
+		copyPath,
 		{
 			id: "tab.copyRelativePath",
 			section: "copy",

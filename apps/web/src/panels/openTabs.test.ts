@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import type { Workspace } from "@thinkrail/contracts";
 import { changesTabId, diffTabId } from "./changesModel";
 
-let pending: { resolve: (value: unknown) => void } | null = null;
+let pending: { resolve: (value: unknown) => void; reject: (error: Error) => void } | null = null;
 const requests: { method: string; params: unknown }[] = [];
 const diffResult = (original: string, modified: string) => ({
 	original,
@@ -19,8 +19,8 @@ mock.module("../transport", () => ({
 	getTransport: () => ({
 		request: (method: string, params: unknown) => {
 			requests.push({ method, params });
-			return new Promise((resolve) => {
-				pending = { resolve };
+			return new Promise((resolve, reject) => {
+				pending = { resolve, reject };
 			});
 		},
 	}),
@@ -30,7 +30,15 @@ const { useAppStore } = await import("../store");
 type WorkspaceLayoutDocument = ReturnType<
 	typeof useAppStore.getState
 >["layoutDocumentsByWorkspace"][string];
-const { openChangesTab, openDiffInTab, openFileAtLine } = await import("./openTabs");
+const {
+	externalFileTabId,
+	openChangesTab,
+	openDiffInTab,
+	openExternalFileInTab,
+	openFileAtLine,
+	openFileInTab,
+} = await import("./openTabs");
+const { layoutResourceIdentity } = await import("../lib");
 
 const workspace = (overrides: Partial<Workspace> = {}): Workspace => ({
 	id: "w1",
@@ -499,4 +507,72 @@ test("a removed workspace rejects a late review-tab request", async () => {
 	useAppStore.setState({ removedWorkspaceIds: { w1: true } });
 	await openChangesTab("w1", { kind: "branch" }, {}, "keep");
 	expect(useAppStore.getState().tabsByWorkspace.w1 ?? []).toHaveLength(0);
+});
+
+const fileResult = (text: string) => ({
+	content: text,
+	meta: { hash: text, byteLength: text.length, text: true },
+});
+
+const fileTabs = () =>
+	(useAppStore.getState().tabsByWorkspace.w1 ?? []).flatMap((tab) =>
+		tab.kind === "file" ? [tab] : [],
+	);
+
+test("a file outside the workspace opens read through its own request, in a tab of its own", async () => {
+	const inside = openFileInTab("w1", "notes.md", "keep");
+	pending?.resolve(fileResult("inside\n"));
+	await inside;
+	requests.length = 0;
+
+	const outside = openExternalFileInTab("w1", "/elsewhere/notes.md", "keep", { line: 2 });
+	expect(requests).toEqual([
+		{ method: "fs.readExternalFile", params: { workspaceId: "w1", path: "/elsewhere/notes.md" } },
+	]);
+	pending?.resolve(fileResult("outside\nline 2\n"));
+	await outside;
+
+	const [workspaceTab, externalTab] = fileTabs();
+	expect(externalTab).toMatchObject({
+		id: externalFileTabId("w1", "/elsewhere/notes.md"),
+		name: "notes.md",
+		path: "/elsewhere/notes.md",
+		content: "outside\nline 2\n",
+		external: true,
+		rendererId: "thinkrail/code",
+		reveal: { line: 2, tick: 1 },
+	});
+	expect(workspaceTab?.external).toBeUndefined();
+	expect(useAppStore.getState().activeTabByWorkspace.w1).toBe(externalTab?.id);
+	expect(
+		layoutResourceIdentity({ kind: "file", path: "/elsewhere/notes.md", external: true }),
+	).not.toBe(layoutResourceIdentity({ kind: "file", path: "/elsewhere/notes.md" }));
+	expect(externalFileTabId("w1", "/elsewhere/notes.md")).not.toBe(workspaceTab?.id);
+});
+
+test("re-opening an outside file reads it again, refreshes the tab and reveals the new line", async () => {
+	const first = openExternalFileInTab("w1", "/elsewhere/log.txt", "keep");
+	pending?.resolve(fileResult("old\n"));
+	await first;
+	expect(fileTabs()[0]?.reveal).toBeUndefined();
+
+	const again = openExternalFileInTab("w1", "/elsewhere/log.txt", "keep", { line: 5, column: 2 });
+	expect(requests.map((request) => request.method)).toEqual([
+		"fs.readExternalFile",
+		"fs.readExternalFile",
+	]);
+	pending?.resolve(fileResult("new\n"));
+	await again;
+	expect(fileTabs()).toHaveLength(1);
+	expect(fileTabs()[0]).toMatchObject({
+		content: "new\n",
+		reveal: { line: 5, column: 2, tick: 1 },
+	});
+});
+
+test("an outside file that can no longer be read opens nothing", async () => {
+	const open = openExternalFileInTab("w1", "/elsewhere/gone.txt", "keep", { line: 1 });
+	pending?.reject(new Error("ENOENT"));
+	await open;
+	expect(fileTabs()).toHaveLength(0);
 });

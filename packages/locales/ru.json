@@ -1302,6 +1302,7 @@
 	"panels.existingWorktree.loading": "Чтение списка Git worktree",
 	"panels.existingWorktree.openFailed": "Не удалось открыть существующий worktree",
 	"panels.existingWorktree.title": "Открыть существующий worktree",
+	"panels.filePane.externalNote": "Вне этого воркспейса · только чтение",
 	"panels.filePane.resourceView": "Представление ресурсов",
 	"panels.fileTree.copyPath": "Копировать путь",
 	"panels.fileTree.copyRelativePath": "Копировать относительный путь",

@@ -46,7 +46,7 @@ import { FilesPanel } from "../panels/FilesPanel";
 import { keepsUnsavedTab } from "../panels/fileEditSessions";
 import { revealInFileManager } from "../panels/fileTreeActions";
 import { startChatInTab } from "../panels/openChat";
-import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
+import { fileComparisonTab, openFileAtLine, openFileInTab, readFileTab } from "../panels/openTabs";
 import { ProjectTree } from "../panels/ProjectTree";
 import { useFileManagerReveal } from "../panels/RevealMenuItems";
 import { ReviewPanel, selectActiveReviewedPath } from "../panels/ReviewPanel";
@@ -677,8 +677,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			};
 			const loadedTick = selectWorkspaceTick(useAppStore.getState(), workspaceId);
 			if (tab.kind === "file") {
-				void getTransport()
-					.request("fs.readFile", { workspaceId, path: tab.path })
+				void readFileTab(workspaceId, tab)
 					.then(({ content, meta }) => {
 						const latest = useAppStore.getState();
 						if (!current || !isConnectedGeneration(latest, connectionGeneration)) return;
@@ -694,6 +693,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 								content,
 								meta,
 								loadedTick,
+								...(placed.external ? { external: true } : {}),
 							},
 							"keep",
 							false,

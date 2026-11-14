@@ -56,7 +56,7 @@ export function SpecsPanel({
 	const nodes = useAppStore((s) => s.specsByWorkspace[workspaceId]) ?? null;
 	const activeFilePath = useAppStore((state) => {
 		const tab = selectActiveEditorTab(state, workspaceId);
-		return tab?.kind === "file" ? tab.path : null;
+		return tab?.kind === "file" && !tab.external ? tab.path : null;
 	});
 	const specRequest = useAppStore((s) => s.specRequest);
 

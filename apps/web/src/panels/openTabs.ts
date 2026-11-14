@@ -1,4 +1,4 @@
-import type { GitDiffScope } from "@thinkrail/contracts";
+import type { GitDiffScope, ResourceMeta } from "@thinkrail/contracts";
 import { SOURCE_RENDERER_ID } from "@thinkrail/resource-renderers";
 import {
 	DOUBLE_CLICK_SETTLE_MS,
@@ -176,7 +176,7 @@ export function openFileInTab(
 		id,
 		layoutResourceIdentity({ kind: "file", id, name: baseName(path), path }),
 		intent,
-		() => getTransport().request("fs.readFile", { workspaceId, path }),
+		() => readFileTab(workspaceId, { path }),
 		({ content, meta }, loadedTick) => ({
 			kind: "file",
 			id,
@@ -191,6 +191,63 @@ export function openFileInTab(
 		false,
 		focus,
 	);
+}
+
+export function readFileTab(
+	workspaceId: string,
+	tab: { path: string; external?: true | undefined },
+): Promise<{ content: string; meta: ResourceMeta }> {
+	const params = { workspaceId, path: tab.path };
+	return tab.external
+		? getTransport().request("fs.readExternalFile", params)
+		: getTransport().request("fs.readFile", params);
+}
+
+export function externalFileTabId(workspaceId: string, path: string): string {
+	return tupleKey("external-file", workspaceId, path);
+}
+
+export async function openExternalFileInTab(
+	workspaceId: string,
+	path: string,
+	intent: TabIntent,
+	at?: { line: number; column?: number },
+): Promise<void> {
+	const id = externalFileTabId(workspaceId, path);
+	const identity = layoutResourceIdentity({ kind: "file", path, external: true });
+	const loadedTick = selectWorkspaceTick(useAppStore.getState(), workspaceId);
+	let fresh: { content: string; meta: ResourceMeta };
+	try {
+		fresh = await readFileTab(workspaceId, { path, external: true });
+	} catch {
+		return;
+	}
+	const store = useAppStore.getState();
+	const cached = (store.tabsByWorkspace[workspaceId] ?? []).find(
+		(tab) => tab.kind === "file" && layoutResourceIdentity(tab) === identity,
+	);
+	if (cached) {
+		store.updateFileTabContent(workspaceId, cached.id, fresh.content, fresh.meta, loadedTick);
+	}
+	await openReadTab(
+		workspaceId,
+		id,
+		identity,
+		intent,
+		() => Promise.resolve(fresh),
+		({ content, meta }, tick) => ({
+			kind: "file",
+			id,
+			workspaceId,
+			path,
+			name: fileName(path),
+			content,
+			meta,
+			loadedTick: tick,
+			external: true,
+		}),
+	);
+	if (at) useAppStore.getState().revealFileTab(workspaceId, path, at, SOURCE_RENDERER_ID);
 }
 
 export async function openFileAtLine(

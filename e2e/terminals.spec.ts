@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { INITIAL_TERMINAL_TAB_KEY } from "@thinkrail/contracts";
@@ -19,6 +19,7 @@ import {
 	worktreeRow,
 	worktreeRows,
 } from "./fixtures/app";
+import { E2E_DATA_DIR } from "./fixtures/paths";
 
 const ESC = "\u001b";
 const CURSOR_POSITION_REPLY = new RegExp(`^${ESC}\\[\\d+;\\d+R$`);
@@ -1086,36 +1087,40 @@ interface TerminalTextPoint {
 	cellWidth: number;
 }
 
-async function terminalTextPoint(page: Page, text: string): Promise<TerminalTextPoint> {
+async function terminalTextPoint(page: Page, text: string, at = 0): Promise<TerminalTextPoint> {
 	await expect(visibleTerminalScreen(page)).toContainText(text);
-	const point = await visibleTerminalScreen(page).evaluate((rows, needle) => {
-		for (const row of Array.from(rows.children)) {
-			const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-			const nodes: Text[] = [];
-			for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
-			const content = nodes
-				.map((node) => node.data)
-				.join("")
-				.replace(/\u00a0/g, " ");
-			let offset = content.indexOf(needle);
-			if (offset === -1) continue;
-			for (const node of nodes) {
-				if (offset < node.data.length) {
-					const range = document.createRange();
-					range.setStart(node, offset);
-					range.setEnd(node, offset + 1);
-					const rect = range.getBoundingClientRect();
-					return {
-						x: rect.left + rect.width / 2,
-						y: rect.top + rect.height / 2,
-						cellWidth: rect.width,
-					};
+	const point = await visibleTerminalScreen(page).evaluate(
+		(rows, [needle, skip]) => {
+			for (const row of Array.from(rows.children)) {
+				const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+				const nodes: Text[] = [];
+				for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
+				const content = nodes
+					.map((node) => node.data)
+					.join("")
+					.replace(/\u00a0/g, " ");
+				const found = content.indexOf(needle);
+				if (found === -1) continue;
+				let offset = found + skip;
+				for (const node of nodes) {
+					if (offset < node.data.length) {
+						const range = document.createRange();
+						range.setStart(node, offset);
+						range.setEnd(node, offset + 1);
+						const rect = range.getBoundingClientRect();
+						return {
+							x: rect.left + rect.width / 2,
+							y: rect.top + rect.height / 2,
+							cellWidth: rect.width,
+						};
+					}
+					offset -= node.data.length;
 				}
-				offset -= node.data.length;
 			}
-		}
-		return null;
-	}, text);
+			return null;
+		},
+		[text, at] as const,
+	);
 	if (!point) throw new Error(`No terminal row shows ${text}`);
 	return point;
 }
@@ -1200,8 +1205,8 @@ function terminalLinkCursor(page: Page) {
 // xterm asks for links only when the pointer reaches a new cell, and it remembers the last cell across a
 // mouseleave, so arrive from the neighbouring cell: coming back straight onto the cell the pointer left
 // would find no link.
-async function hoverTerminalText(page: Page, text: string): Promise<TerminalTextPoint> {
-	const point = await terminalTextPoint(page, text);
+async function hoverTerminalText(page: Page, text: string, at = 0): Promise<TerminalTextPoint> {
+	const point = await terminalTextPoint(page, text, at);
 	await page.mouse.move(point.x + point.cellWidth, point.y);
 	await page.mouse.move(point.x, point.y);
 	return point;
@@ -1279,6 +1284,49 @@ test("Mod+click on a printed location opens the file at that line; a missing pat
 	await expect(fileTab(page, "guide.md")).toBeVisible();
 	await expect(page.getByTestId("view-toggle-code")).toHaveAttribute("data-active", "true");
 	await expect(activeEditorLine(page)).toHaveText("20");
+});
+
+test("Mod+click on a file outside the workspace opens it read-only at its line; an outside folder is not a link", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	mkdirSync(E2E_DATA_DIR, { recursive: true });
+	const outside = mkdtempSync(join(E2E_DATA_DIR, "outside-links-"));
+	try {
+		writeFileSync(join(outside, "outside-notes.md"), `# Outside\n${numberedLines(30)}`);
+		mkdirSync(join(outside, "folder"));
+		await waitTerminalReady(page);
+
+		// The absolute directory is passed as an argument, so the echoed command never shows the joined path.
+		await runInTerminal(page, `printf 'TR_OUT %s/%s:2\\n' '${outside}' outside-notes.md`);
+		const located = await hoverTerminalText(page, "TR_OUT /", "TR_OUT ".length);
+		await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
+		await modClick(page, located);
+
+		const tab = fileTab(page, "outside-notes.md");
+		await expect(tab).toBeVisible();
+		await expect(tab.locator("[role=tab]")).toHaveAttribute(
+			"title",
+			join(outside, "outside-notes.md"),
+		);
+		await expect(activeEditorLine(page)).toHaveText("2");
+		const note = page.getByTestId("external-file-note");
+		await expect(note).toBeVisible();
+		await expect(note).toContainText("Outside this workspace · read only");
+		const lines = page.locator('[data-testid="editor-pane"]:visible .view-lines');
+		await expect(lines).toContainText("line 2");
+		await lines.click();
+		await page.keyboard.type("TR_TYPED");
+		await expect(page.locator(".monaco-editor-overlaymessage")).toContainText("read-only");
+		await expect(lines).not.toContainText("TR_TYPED");
+
+		await runInTerminal(page, `printf 'TR_DIR_OUT %s/%s\\n' '${outside}' folder`);
+		await hoverTerminalText(page, "TR_DIR_OUT /", "TR_DIR_OUT ".length);
+		await expect(terminalLinkCursor(page)).not.toHaveClass(/xterm-cursor-pointer/);
+	} finally {
+		rmSync(outside, { recursive: true, force: true });
+	}
 });
 
 test("a relative path is looked up from the directory the shell is in", async ({ page }) => {

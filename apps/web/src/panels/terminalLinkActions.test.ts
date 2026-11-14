@@ -55,7 +55,10 @@ test("paths are asked of a host that serves terminal links, for a live terminal 
 		{ kind: "file", relPath: "src/a.ts" },
 	]);
 	expect(requests).toEqual([
-		{ method: "terminal.resolvePaths", params: { id: "pty-1", candidates: ["a.ts"] } },
+		{
+			method: "terminal.resolvePaths",
+			params: { id: "pty-1", candidates: ["a.ts"], external: true },
+		},
 	]);
 
 	requests.length = 0;
@@ -90,6 +93,20 @@ test("a file without a line opens kept with no reveal", async () => {
 	const [tab] = useAppStore.getState().tabsByWorkspace.w1 ?? [];
 	expect(tab?.kind === "file" && tab.path).toBe("README.md");
 	expect(tab?.kind === "file" && tab.reveal).toBeUndefined();
+});
+
+test("a file outside the workspace opens read-only at its printed line", async () => {
+	answer = () =>
+		Promise.resolve({ content: "x\ny\n", meta: { hash: "h", byteLength: 4, text: true } });
+	openTerminalLink("w1", { kind: "externalFile", path: "/elsewhere/SOUL.md", line: 2 });
+	await Bun.sleep(0);
+	await Bun.sleep(0);
+	const [tab] = useAppStore.getState().tabsByWorkspace.w1 ?? [];
+	expect(requests).toEqual([
+		{ method: "fs.readExternalFile", params: { workspaceId: "w1", path: "/elsewhere/SOUL.md" } },
+	]);
+	expect(tab).toMatchObject({ kind: "file", path: "/elsewhere/SOUL.md", external: true });
+	expect(tab?.kind === "file" && tab.reveal).toMatchObject({ line: 2 });
 });
 
 test("a folder is revealed in Files", () => {

@@ -8,6 +8,7 @@ export interface LayoutFileTab {
 	id: string;
 	name: string;
 	path: string;
+	external?: true;
 }
 
 export type LayoutDiffTab =

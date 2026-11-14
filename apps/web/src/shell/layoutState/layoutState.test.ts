@@ -688,6 +688,32 @@ describe("frontend-local layout state", () => {
 		}
 	});
 
+	test("a persisted file tab outside the workspace survives reload with its marker", async () => {
+		const local = new MemoryStorage();
+		const session = new MemoryStorage();
+		session.setItem("thinkrail:layout-surface-id", "surface-a");
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const initial = await ensureWorkspaceLayoutState("workspace");
+		if (initial.center.kind !== "group") throw new Error("expected a single center group");
+		const outside = {
+			kind: "file",
+			id: "external-file:outside",
+			name: "SOUL.md",
+			path: "/elsewhere/SOUL.md",
+			external: true,
+		} as const;
+		const opened = openCenterTab(initial, outside, initial.center.id, "keep");
+		if (!("document" in opened)) throw new Error(opened.reason);
+		await commitWorkspaceLayout("workspace", opened.document);
+
+		resetLayoutStateForTests();
+		resetStore();
+		setLayoutStateStorageForTests({ local, session }, endpoint);
+
+		const restored = await ensureWorkspaceLayoutState("workspace");
+		expect(restored.center).toMatchObject({ kind: "group", tabs: [outside] });
+	});
+
 	test("reload restores the same surface without another host read", async () => {
 		const local = new MemoryStorage();
 		const session = new MemoryStorage();

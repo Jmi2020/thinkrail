@@ -181,6 +181,7 @@ export interface FileTab {
 	viewState?: unknown;
 	loadedTick?: number;
 	reveal?: FileReveal;
+	external?: true;
 	edit?: FileTabEdit;
 }
 export interface FileReveal {

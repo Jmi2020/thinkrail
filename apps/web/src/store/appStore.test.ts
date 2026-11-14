@@ -3991,6 +3991,13 @@ test("selectActiveFilePath follows the active file tab and ignores other tabs", 
 	expect(
 		selectActiveFilePath({ tabsByWorkspace, activeTabByWorkspace: { w1: "chat" } }, "w1"),
 	).toBeNull();
+	const outside: FileTab = { ...file, id: "x", path: "/elsewhere/a.ts", external: true };
+	expect(
+		selectActiveFilePath(
+			{ tabsByWorkspace: { w1: [file, outside] }, activeTabByWorkspace: { w1: "x" } },
+			"w1",
+		),
+	).toBeNull();
 });
 
 test("revealChanges and requestChangesView reveal Files in Changed mode", () => {

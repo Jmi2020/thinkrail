@@ -38,7 +38,7 @@ export interface LogicalLine {
 
 export type TerminalLinkTarget =
 	| { kind: "url"; url: string }
-	| { kind: "file"; path: string; line?: number; column?: number }
+	| { kind: "file" | "externalFile"; path: string; line?: number; column?: number }
 	| { kind: "dir"; path: string };
 
 export interface TerminalLinkProviderOptions {
@@ -111,13 +111,14 @@ function bufferRange(line: LogicalLine, link: TerminalLink): IBufferRange | null
 function targetFor(link: TerminalLink, resolved: TerminalPathTarget): TerminalLinkTarget | null {
 	if (link.kind === "url") return { kind: "url", url: link.url };
 	if (resolved.kind === "dir") return { kind: "dir", path: resolved.relPath };
-	if (resolved.kind !== "file") return null;
-	return {
-		kind: "file",
-		path: resolved.relPath,
+	const at = {
 		...(link.line === undefined ? {} : { line: link.line }),
 		...(link.column === undefined ? {} : { column: link.column }),
 	};
+	if (resolved.kind === "externalFile")
+		return { kind: "externalFile", path: resolved.absPath, ...at };
+	if (resolved.kind !== "file") return null;
+	return { kind: "file", path: resolved.relPath, ...at };
 }
 
 function nonOverlapping<T extends { link: TerminalLink }>(found: T[]): T[] {
