@@ -193,6 +193,17 @@ stays the list of what it re-checks.
   caller does not own, on WebKit (macOS, Linux) and WebView2. Verify `nativeBridges.test.ts` and a scripted
   subframe probe against the packaged app.
 
+## File drops
+
+- **macOS drag-pasteboard read for OS file drops.** Owner [[module-desktop]], `dragPasteboard.ts`
+  (`readDroppedPaths`, `createDroppedPathsReader`) plus the preload gate and drop probe in `nativeDrop.ts`. A
+  stock `WKWebView` never hands the page a dropped file's path, so main reads the drag pasteboard after the
+  drop. **Removal gate:** an Electrobun release overrides the `WKWebView` dragging destination and hands
+  native drop paths to the webview; then the read, its gate, the probe and the web's stock-macOS DOM
+  file-drop read go. Verify `dragPasteboard.test.ts`, `nativeDrop.test.ts` and a Finder drop onto a terminal.
+  Re-checked at 2.0.8: its macOS wrapper (`nativeWrapper.mm`, `window_input.h`) still registers no dragging
+  destination, so the gate is unmet.
+
 ## Windows identity
 
 - **Executable icon groups and VERSIONINFO.** Owner [[module-desktop]], `postBuild.ts`,
