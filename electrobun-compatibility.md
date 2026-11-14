@@ -212,6 +212,19 @@ stays the list of what it re-checks.
   `file-drop-channel.test.ts` and native test, and a Nautilus drop onto a terminal.
   Re-checked at 2.0.8: no wrapper emits `file-drop`, so the gate is unmet. The patch is ported to the `v2.0.8` tag
   (it applies and its JS tests pass); its native build and test were last run on 2.0.5.
+- **macOS `file-drop` patch and file promises.** Owner [[module-desktop]],
+  `native-patches/electrobun-2.0.8-macos-file-drop.patch` (applied after the Linux one),
+  `native-patches/build-macos-devkit.sh`, and `fileDropStaging.ts` (`readFilePromiseSdk`,
+  `enableNativeFileDrops`, `pruneDropStaging`). A stock `WKWebView` never delivers a file-promise drop (the
+  screenshot thumbnail) to the page, so the patched webview overrides `performDragOperation:`, receives
+  promises into the drop staging folder and reports drops through the same native-only callback.
+  **Removal gate:** a pinned Electrobun release emits `file-drop` on macOS and receives file promises
+  (`BrowserView.setFilePromiseDirectory`); delete `native-patches/`, and the drag-pasteboard read above with
+  it. Verify `fileDropStaging.test.ts`, `nativeDrop.test.ts`, the patch's native tests (run by
+  `build-macos-devkit.sh`; `--stock` compares the unpatched build with the release library) and a
+  screenshot-thumbnail drop onto a terminal.
+  Re-checked at 2.0.8: the gate is unmet. The patch is ported to the `v2.0.8` tag (it applies, its JS tests pass,
+  and its webview now subclasses 2.0.8's own `ElectrobunWebView`); its native build and tests were last run on 2.0.5.
 
 ## Windows identity
 
