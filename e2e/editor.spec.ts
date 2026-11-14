@@ -636,7 +636,7 @@ test("another window opening and closing the same file leaves this window's draf
 	await other.goto("/");
 	await expect(other.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 	await revealFirstProjectWorkspaces(other);
-	await worktreeRows(other).first().getByRole("button").first().click();
+	await worktreeRows(other).first().getByRole("treeitem").click();
 	await revealWorkbenchTool(other, "files");
 	await other.getByTestId("file-node").filter({ hasText: "edit.ts" }).dblclick();
 	const otherTab = other.getByTestId("editor-tab").filter({ hasText: "edit.ts" });
