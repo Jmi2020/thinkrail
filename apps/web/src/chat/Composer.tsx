@@ -72,7 +72,7 @@ import {
 	type ModelSelection,
 } from "./ModelEffortPicker";
 import { isModelCommand, parseModelCommand } from "./nativeCommands";
-import { PlanModeChip } from "./PlanModeChip";
+import { PlanModeChip, PlanModeStatus } from "./PlanModeChip";
 import { PullRequestCompletionMenu } from "./PullRequestCompletionMenu";
 import {
 	AttachFilesButton,
@@ -968,7 +968,20 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const refocusField = () => focusSelection(caret);
 	const islandControl = collapsed ? (top ? "s" : "m") : undefined;
 	const planChip = onTogglePlanMode ? (
-		<PlanModeChip on={planMode} onToggle={onTogglePlanMode} testId="composer-plan-mode" />
+		<PlanModeChip
+			on={planMode}
+			onToggle={onTogglePlanMode}
+			testId="composer-plan-mode"
+			announce={false}
+			className={cn(
+				collapsed &&
+					cn(
+						"rounded-md",
+						top ? "h-24" : "h-36 px-12",
+						!planMode && "border-control-border-default bg-control-bg",
+					),
+			)}
+		/>
 	) : null;
 	const pickerProps = {
 		models,
@@ -1522,6 +1535,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					</div>
 				) : null}
 			</div>
+			{onTogglePlanMode ? (
+				<PlanModeStatus on={planMode} testId="composer-plan-mode-status" />
+			) : null}
 		</fieldset>
 	);
 });

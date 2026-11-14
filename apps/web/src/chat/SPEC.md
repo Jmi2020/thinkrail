@@ -1800,11 +1800,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   and the placeholder says the agent will plan before it builds. In the *Idle island* it sits beside the
   model bubble, inside the bubble's span — so `islandNeedsOwnRow` counts it as part of the model width,
   it stops focus propagation like the bubble (pressing it never expands the box) and hides with it under a
-  320px chat; in the expanded box it sits
+  320px chat — framed like the bubble (6px radius, the island's height); in the expanded box it sits
   beside the footer's model · effort pill, and its width comes off the pill's room in `footerFit`
   (`leading`), so the pill folds into its bubble before the chip could push Send out. Exactly one of the
-  two is mounted at a time, so the test id stays unique. The chip carries a visually hidden
-  `role="status"` live region ("Plan mode on" / "Plan mode off", `composer-plan-mode-status`), so a
+  two is mounted at a time, so the test id stays unique. The composer keeps one visually hidden
+  `role="status"` live region (`PlanModeStatus`, "Plan mode on" / "Plan mode off",
+  `composer-plan-mode-status`) on its fieldset, mounted while the host offers plan mode rather than inside
+  the chip, so the chip moving between island and footer never drops or doubles an announcement; a
   screen reader hears every change — the chip, Shift+Tab, or an approved plan — and not only the
   `aria-pressed` flip. The region stays empty until the first change after mount, so opening a chat
   announces nothing and the hidden text never overflows its 1px box. The same chip in `NewWorkspaceDialog` picks plan mode before a chat exists (see

@@ -9,9 +9,10 @@ const interaction = (state: Partial<ToolInteraction["state"]> = {}): ToolInterac
 	respond: async () => undefined,
 	focusScope: {},
 	prepareLayoutChange: () => noop,
-	revealElement: noop,
-	cancelAutomaticReveal: noop,
 	focusComposer: noop,
+	focusTranscript: noop,
+	mayClaimFocus: () => true,
+	landingChord: "F6",
 });
 
 const render = (props: { result?: unknown; interaction?: ToolInteraction; status?: "done" }) =>

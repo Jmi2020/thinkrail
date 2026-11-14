@@ -27,7 +27,13 @@ function compose(
 		setting: () => {
 			throw new Error("plan-mode declares no settings");
 		},
-		workspaceFiles: { check: async () => {}, scratchDir: "" },
+		workspaceFiles: {
+			check: async () => {},
+			checkArtifacts: async (paths) => paths.map((path) => ({ path })),
+			ensureArtifactsDir: async () => {},
+			scratchDir: "",
+			artifactsDir: "",
+		},
 	};
 	const factories = planMode.sessionExtensions?.(session) ?? [];
 	let tool: CapturedTool | undefined;

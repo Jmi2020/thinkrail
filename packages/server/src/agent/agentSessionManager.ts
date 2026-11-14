@@ -1030,7 +1030,7 @@ export function setSessionPlanMode(sessionId: string, on: boolean): void {
 	entry.session.sessionManager.appendCustomEntry(PLAN_MODE_ENTRY, { on });
 	if (entry.session.isStreaming) entry.planModeToolRefreshPending = true;
 	else applyPlanModeTool(entry);
-	publish({ sessionId, event: { type: "plan_mode_changed", on } });
+	publish({ sessionId, event: { type: "plan_mode_changed", on } }, entry.workspaceId);
 }
 
 function hasDeletionTombstone(sessionId: string): boolean {
