@@ -149,3 +149,52 @@ test("a copied file pastes into another workspace, including an empty tree", asy
 		"copied across workspaces\n",
 	);
 });
+
+test("deleting a file from the tree flags its dirty open tab as deleted, with Discard", async ({
+	page,
+}) => {
+	const deletes: unknown[] = [];
+	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
+		const server = socket.connectToServer();
+		socket.onMessage((message) => {
+			const frame = JSON.parse(String(message)) as {
+				id?: string;
+				method?: string;
+				params?: unknown;
+			};
+			if (frame.method === "fs.delete") {
+				deletes.push(frame.params);
+				socket.send(JSON.stringify({ id: frame.id, ok: true, result: { ok: true } }));
+				return;
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => socket.send(message));
+	});
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	await revealWorkbenchTool(page, "files");
+	const notes = page.getByTestId("file-node").filter({ hasText: "notes.txt" });
+	await notes.dblclick();
+	const tab = page
+		.locator('[data-testid="editor-tab"][data-kind="file"]')
+		.filter({ hasText: "notes.txt" });
+	const editor = page.locator('[data-testid="editor-pane"]:visible .monaco-editor');
+	await expect(editor).toContainText("plain-text-fixture");
+	await editor.locator(".view-line").first().click();
+	await page.keyboard.press("End");
+	await page.keyboard.type(" // draft");
+	await expect(tab.getByTestId("file-tab-dirty")).toBeVisible();
+
+	await notes.click({ button: "right" });
+	await page.getByTestId("file-tree-delete").click();
+	await page.getByTestId("file-tree-delete-confirm").click();
+	await expect.poll(() => deletes).toEqual([{ workspaceId: workspace.id, path: "notes.txt" }]);
+
+	await expect(page.getByTestId("file-conflict-banner")).toContainText(
+		"Deleted on disk since you started editing",
+	);
+	await expect(page.getByTestId("file-conflict-reload")).toHaveCount(0);
+	await page.getByTestId("file-conflict-discard").click();
+	await expect(tab).toHaveCount(0);
+});

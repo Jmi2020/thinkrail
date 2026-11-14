@@ -442,8 +442,12 @@ treatment.
   another disk" across file systems, where the entry stays on the clipboard so the user can copy it — and
   clears once it succeeds.
   The confirmation says when an agent is
-  working in the workspace but does not block — the user's explicit action wins, as with a hunk revert —
-  and an open tab of a deleted file keeps its stale-content contract. Failures toast; a folder past the
+  working in the workspace but does not block — the user's explicit action wins, as with a hunk revert.
+  An open tab of a deleted file keeps its stale-content contract when clean; a **dirty** one (or one of a
+  file inside a deleted folder) is flagged at once as deleted on disk (`setFileTabConflict(…, null)`, from
+  `fileTreeActions.deleteEntry`, so the Artifacts tool's Delete does the same), and its banner offers
+  Discard or Overwrite (which recreates the file) instead of the draft learning of the delete only at its
+  next save. Failures toast; a folder past the
   host's copy bound and an entry that changed under the paste or delete (`ENTRY_CHANGED`) get their own
   messages. A failed first status read shows no marks; a failed refresh keeps the
   last ones, like the Changed list. The tree's look is remembered per workspace across reloads (`store.filesTreeByWorkspace`:

@@ -29,7 +29,12 @@ const {
 function reset(): void {
 	requests.length = 0;
 	answer = () => Promise.resolve({ ok: true });
-	useAppStore.setState({ fileClipboard: null, filesTreeByWorkspace: {}, toasts: [] });
+	useAppStore.setState({
+		fileClipboard: null,
+		filesTreeByWorkspace: {},
+		tabsByWorkspace: {},
+		toasts: [],
+	});
 }
 
 beforeEach(reset);
@@ -200,4 +205,50 @@ test("a cut that crosses file systems says so and stays on the clipboard", async
 		"notes.md is on another disk than this folder, so it can't be moved here. Copy it instead, then delete the original.",
 	);
 	expect(useAppStore.getState().fileClipboard).toEqual(cut);
+});
+
+test("deleting a file or its folder flags only its dirty open tabs as deleted on disk", async () => {
+	const meta = { hash: "h", byteLength: 1, text: true };
+	const tab = (id: string, path: string, dirty: boolean) => ({
+		kind: "file" as const,
+		id,
+		workspaceId: "w1",
+		path,
+		name: path.slice(path.lastIndexOf("/") + 1),
+		content: "x",
+		meta,
+		...(dirty ? { edit: {} } : {}),
+	});
+	useAppStore.setState({
+		tabsByWorkspace: {
+			w1: [
+				tab("a", "src/app/main.ts", true),
+				tab("b", "src/app/clean.ts", false),
+				tab("c", "src/apple.ts", true),
+				tab("d", "README.md", true),
+			],
+		},
+	});
+	const edits = () =>
+		Object.fromEntries(
+			(useAppStore.getState().tabsByWorkspace.w1 ?? []).map((t) => [
+				t.id,
+				t.kind === "file" ? t.edit : undefined,
+			]),
+		);
+
+	answer = () => Promise.reject(new Error("trash unavailable"));
+	await deleteEntry("w1", "src/app");
+	expect(edits()).toEqual({ a: {}, b: undefined, c: {}, d: {} });
+
+	answer = () => Promise.resolve({ ok: true });
+	await deleteEntry("w1", "src/app");
+	expect(edits()).toEqual({
+		a: { conflict: { diskHash: null } },
+		b: undefined,
+		c: {},
+		d: {},
+	});
+	await deleteEntry("w1", "README.md");
+	expect(edits().d).toEqual({ conflict: { diskHash: null } });
 });

@@ -60,14 +60,27 @@ export function pasteDestination(path: string, kind: "dir" | "file"): string {
 	return slash < 0 ? "." : path.slice(0, slash);
 }
 
+function isAtOrUnder(path: string, entry: string): boolean {
+	return path === entry || path.startsWith(`${entry}/`);
+}
+
 export function clipboardAfterDelete(
 	clipboard: FileClipboard | null,
 	workspaceId: string,
 	deletedPath: string,
 ): FileClipboard | null {
 	if (clipboard?.workspaceId !== workspaceId) return clipboard;
-	const inside = clipboard.path === deletedPath || clipboard.path.startsWith(`${deletedPath}/`);
-	return inside ? null : clipboard;
+	return isAtOrUnder(clipboard.path, deletedPath) ? null : clipboard;
+}
+
+/** A dirty tab of a deleted file learns of the delete now, not at its next save: its banner offers Discard. */
+function flagDeletedDrafts(workspaceId: string, deletedPath: string): void {
+	const store = useAppStore.getState();
+	for (const tab of store.tabsByWorkspace[workspaceId] ?? []) {
+		if (tab.kind === "file" && tab.edit && isAtOrUnder(tab.path, deletedPath)) {
+			store.setFileTabConflict(workspaceId, tab.id, null);
+		}
+	}
 }
 
 export async function pasteInto(workspaceId: string, destinationDirectory: string): Promise<void> {
@@ -129,6 +142,7 @@ export async function deleteEntry(workspaceId: string, path: string): Promise<vo
 		const store = useAppStore.getState();
 		const clipboard = clipboardAfterDelete(store.fileClipboard, workspaceId, path);
 		if (clipboard !== store.fileClipboard) store.setFileClipboard(clipboard);
+		flagDeletedDrafts(workspaceId, path);
 	} catch (error) {
 		toast.error(
 			wsErrorCode(error) === "ENTRY_CHANGED"
