@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { type TerminalKeyEvent, terminalKeyAction, terminalKeyDecision } from "./terminalKeys";
+import {
+	shiftEnterInput,
+	type TerminalKeyEvent,
+	terminalKeyAction,
+	terminalKeyDecision,
+} from "./terminalKeys";
 
 function key(init: Partial<TerminalKeyEvent>): TerminalKeyEvent {
 	return {
 		type: "keydown",
+		key: "",
 		code: "",
 		ctrlKey: false,
 		shiftKey: false,
@@ -91,5 +97,35 @@ describe("the key handler decision", () => {
 
 	test("passes ordinary keys through", () => {
 		expect(terminalKeyDecision(withKeyCode({ code: "KeyA" }, 65), "linux", false)).toBeNull();
+	});
+});
+
+describe("Shift+Enter", () => {
+	const shiftEnter = key({ key: "Enter", code: "Enter", shiftKey: true });
+	const decide = (init: Partial<TerminalKeyEvent>, isComposing = false) =>
+		terminalKeyDecision({ ...key(init), keyCode: 13, isComposing }, "apple", false);
+
+	test("sends a soft newline that differs from Enter's CR", () => {
+		const soft = shiftEnterInput(shiftEnter);
+		expect(soft).not.toBeNull();
+		expect(soft).not.toBe("\r");
+	});
+
+	test("keeps plain Enter and Cmd/Meta chords out of it", () => {
+		expect(shiftEnterInput(key({ key: "Enter", code: "Enter" }))).toBeNull();
+		expect(shiftEnterInput({ ...shiftEnter, metaKey: true })).toBeNull();
+		expect(shiftEnterInput(key({ key: "a", code: "KeyA", shiftKey: true }))).toBeNull();
+	});
+
+	test("goes through xterm's input on keydown and swallows the keypress that would add a CR", () => {
+		const soft = shiftEnterInput(shiftEnter);
+		expect(decide({ key: "Enter", code: "Enter", shiftKey: true })).toEqual({ input: soft ?? "" });
+		expect(decide({ type: "keypress", key: "Enter", code: "Enter", shiftKey: true })).toBe(
+			"swallow",
+		);
+	});
+
+	test("leaves the key to the IME while it composes", () => {
+		expect(decide({ key: "Enter", code: "Enter", shiftKey: true }, true)).toBeNull();
 	});
 });

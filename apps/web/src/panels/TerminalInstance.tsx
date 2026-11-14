@@ -255,6 +255,11 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		term.attachCustomKeyEventHandler((event) => {
 			const decision = terminalKeyDecision(event, platformFamily(), term.hasSelection());
 			if (decision === null) return true;
+			if (typeof decision === "object" && "input" in decision) {
+				event.preventDefault();
+				term.input(decision.input, true);
+				return false;
+			}
 			if (typeof decision === "object") {
 				const id = serverIdRef.current;
 				const data = decision.write;

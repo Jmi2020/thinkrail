@@ -3584,6 +3584,11 @@ menu has closed, because a closing menu returns focus to its row; disabled
   otherwise open inspect-element), so it never writes `^C`; xterm itself encodes Ctrl+letter only without
   Shift. Plain Ctrl+C stays xterm's SIGINT, and macOS keeps xterm's defaults. Ctrl+Shift+V needs no handler:
   xterm leaves it unencoded, so Chromium's paste-as-plain-text reaches xterm's own paste listener.
+  **Shift+Enter** (`shiftEnterInput`) sends ESC CR (`\x1b\r`), the soft newline agent CLIs read without the
+  kitty keyboard protocol xterm.js lacks: its keydown goes through `term.input` (so xterm scrolls to the
+  prompt and clears the selection as for typed input) and the keypress xterm would turn into CR is
+  swallowed. Only the bare Shift chord counts: plain Enter, Ctrl/Alt+Shift+Enter and Cmd/Meta chords stay
+  xterm's and the app's.
 - **Terminal copy on select.** The opt-in, client-local `terminalCopyOnSelect` preference copies a
   non-empty xterm selection through `copyText`; off never copies automatically. `onSelectionChange` coalesces changes for 150 ms, and a left-button drag
   cannot copy until mouseup (including outside the terminal), even if the user pauses during the drag.
