@@ -203,6 +203,15 @@ stays the list of what it re-checks.
   file-drop read go. Verify `dragPasteboard.test.ts`, `nativeDrop.test.ts` and a Finder drop onto a terminal.
   Re-checked at 2.0.8: its macOS wrapper (`nativeWrapper.mm`, `window_input.h`) still registers no dragging
   destination, so the gate is unmet.
+- **Linux `file-drop` patch.** Owner [[module-desktop]],
+  `native-patches/electrobun-2.0.8-linux-file-drop.patch`, `native-patches/build-linux-devkit.sh`, and the
+  `file-drop` forwarding in `nativeDrop.ts` (`createFileDropForwarder`). Electrobun's GTK wrapper connects no
+  drag signal and WebKitGTK 2.50.3+ exposes no dropped file to the page, so a patched devkit reports Nautilus
+  drops through a native-only callback. **Removal gate:** a pinned Electrobun release emits `file-drop` on
+  Linux; delete the patch and its devkit script. Verify `nativeDrop.test.ts`, the patch's
+  `file-drop-channel.test.ts` and native test, and a Nautilus drop onto a terminal.
+  Re-checked at 2.0.8: no wrapper emits `file-drop`, so the gate is unmet. The patch is ported to the `v2.0.8` tag
+  (it applies and its JS tests pass); its native build and test were last run on 2.0.5.
 
 ## Windows identity
 
