@@ -4,6 +4,13 @@ import { join } from "node:path";
 import { badgeCount, scopeTodos } from "./scope.ts";
 import { parseTodos, type TodosFile } from "./todos.ts";
 
+/** The element at `i` (it must exist). */
+function at<T>(xs: readonly T[], i: number): T {
+	const x = xs[i];
+	if (x === undefined) throw new Error(`no element ${i}`);
+	return x;
+}
+
 const PM_PROJECT = "11111111-2222-4333-8444-555555555555";
 const GARDEN = "66666666-7777-4888-8999-aaaaaaaaaaaa";
 
@@ -47,8 +54,8 @@ describe("scopeTodos", () => {
 		expect(v.groups).toEqual([]);
 		const a = scopeTodos(golden(), GARDEN, "auto");
 		expect(a.groups).toHaveLength(1);
-		expect(a.groups[0].title).toBe("studio · review-garden-layout");
-		expect(a.groups[0].state).toBe("working");
+		expect(at(a.groups, 0).title).toBe("studio · review-garden-layout");
+		expect(at(a.groups, 0).state).toBe("working");
 	});
 
 	test("urgent first, then normal, then low, newest first; No project last", () => {
@@ -61,13 +68,26 @@ describe("scopeTodos", () => {
 			item("loose", "m:cli", "urgent", "2026-12-13T14:00:00Z"),
 		];
 		f.groups = {
-			"m:a": { key: "m:a", machine: "m", kind: "claude", sessionName: "a", state: "idle", lastSeen: "2026-12-13T14:00:00Z", projectIds: [GARDEN] },
+			"m:a": {
+				key: "m:a",
+				machine: "m",
+				kind: "claude",
+				sessionName: "a",
+				state: "idle",
+				lastSeen: "2026-12-13T14:00:00Z",
+				projectIds: [GARDEN],
+			},
 		};
 		const v = scopeTodos(f, GARDEN, "all");
 		expect(v.groups.map((g) => g.key)).toEqual(["m:a", "m:cli"]);
-		expect(v.groups[0].items.map((i) => i.id)).toEqual(["urgent", "new-normal", "old-normal", "low"]);
-		expect(v.groups[1].noProject).toBe(true);
-		expect(v.groups[1].title).toBe("No project");
+		expect(at(v.groups, 0).items.map((i) => i.id)).toEqual([
+			"urgent",
+			"new-normal",
+			"old-normal",
+			"low",
+		]);
+		expect(at(v.groups, 1).noProject).toBe(true);
+		expect(at(v.groups, 1).title).toBe("No project");
 		expect(scopeTodos(f, GARDEN, "project").groups.map((g) => g.key)).toEqual(["m:a"]);
 	});
 
@@ -75,7 +95,7 @@ describe("scopeTodos", () => {
 		const v = scopeTodos(golden(), PM_PROJECT, "all");
 		expect(v.counts).toEqual({ actions: 1, infos: 1 });
 		expect(v.resolved.map((r) => r.id)).toEqual(["q-20261213T194500Z-studio-0f0f0f"]);
-		expect(v.resolved[0].groupTitle).toBe("studio · merge-seed-catalog");
+		expect(at(v.resolved, 0).groupTitle).toBe("studio · merge-seed-catalog");
 	});
 });
 

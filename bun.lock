@@ -632,6 +632,24 @@
         "typescript": "catalog:",
       },
     },
+    "thinkrail-extensions/pm": {
+      "name": "@thinkrail/ext-pm",
+      "version": "0.0.0",
+      "dependencies": {
+        "@remixicon/react": "catalog:",
+        "@thinkrail/extension-api": "workspace:*",
+        "@thinkrail/locales": "workspace:*",
+        "@thinkrail/ui": "workspace:*",
+        "react": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react-dom": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "thinkrail-extensions/session-insights": {
       "name": "@thinkrail/ext-session-insights",
       "version": "0.0.0",
@@ -1421,6 +1439,8 @@
     "@thinkrail/ext-next-steps": ["@thinkrail/ext-next-steps@workspace:thinkrail-extensions/next-steps"],
 
     "@thinkrail/ext-outputs": ["@thinkrail/ext-outputs@workspace:thinkrail-extensions/outputs"],
+
+    "@thinkrail/ext-pm": ["@thinkrail/ext-pm@workspace:thinkrail-extensions/pm"],
 
     "@thinkrail/ext-session-insights": ["@thinkrail/ext-session-insights@workspace:thinkrail-extensions/session-insights"],
 

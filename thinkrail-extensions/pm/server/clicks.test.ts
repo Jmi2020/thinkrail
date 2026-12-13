@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ClickError, contentStamp, writeResolution } from "./clicks.ts";
+import { ClickError, type ClickField, contentStamp, writeResolution } from "./clicks.ts";
 
 function withDir(fn: (dir: string) => void) {
 	const dir = mkdtempSync(join(tmpdir(), "pm-clicks-"));
@@ -18,19 +18,32 @@ describe("writeResolution", () => {
 		withDir((dir) => {
 			const out = join(dir, "resolutions");
 			const now = new Date("2026-12-13T20:00:00Z");
-			const r = writeResolution(out, { todoId: "q-1", action: "answer", answer: "B", note: "  " }, now);
+			const r = writeResolution(
+				out,
+				{ todoId: "q-1", action: "answer", answer: "B", note: "  " },
+				now,
+			);
 			expect(r.id).toMatch(/^20261213T200000Z-panel-[0-9a-f]{6}$/);
 			expect(r.at).toBe("2026-12-13T20:00:00.000Z");
 			const files = readdirSync(out);
 			expect(files).toEqual([`${r.id}.json`]);
-			const body = JSON.parse(readFileSync(join(out, files[0]), "utf8"));
-			expect(body).toEqual({ v: 1, id: r.id, todo_id: "q-1", action: "answer", note: null, answer: "B", at: r.at, by: "user:panel" });
+			const body = JSON.parse(readFileSync(join(out, `${r.id}.json`), "utf8"));
+			expect(body).toEqual({
+				v: 1,
+				id: r.id,
+				todo_id: "q-1",
+				action: "answer",
+				note: null,
+				answer: "B",
+				at: r.at,
+				by: "user:panel",
+			});
 		});
 	});
 
 	test("validation", () => {
 		withDir((dir) => {
-			const bad: Array<[Parameters<typeof writeResolution>[1], string]> = [
+			const bad: Array<[Parameters<typeof writeResolution>[1], ClickField]> = [
 				[{ todoId: " ", action: "done" }, "id"],
 				[{ todoId: "x".repeat(257), action: "done" }, "id"],
 				[{ todoId: "q\u0001", action: "done" }, "id"],
@@ -58,7 +71,11 @@ describe("writeResolution", () => {
 			const a = writeResolution(dir, { todoId: "q-1", action: "done" }, now);
 			const b = writeResolution(dir, { todoId: "q-2", action: "done" }, now);
 			expect(a.id).not.toBe(b.id);
-			expect(readdirSync(dir).filter((f) => !f.startsWith(".")).sort()).toEqual([`${a.id}.json`, `${b.id}.json`].sort());
+			expect(
+				readdirSync(dir)
+					.filter((f) => !f.startsWith("."))
+					.sort(),
+			).toEqual([`${a.id}.json`, `${b.id}.json`].sort());
 		});
 	});
 

@@ -3,87 +3,29 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import type {
+	Category,
+	Group,
+	Item,
+	Priority,
+	ReadResult,
+	Resolution,
+	Status,
+	TodosFile,
+} from "../api.ts";
 
-export type Kind = "action" | "info";
-export type Category =
-	| "sudo"
-	| "permission"
-	| "question"
-	| "hardware"
-	| "review"
-	| "finished"
-	| "finding"
-	| "handoff"
-	| "decision"
-	| "alert"
-	| "other";
-export type Priority = "low" | "normal" | "urgent";
-export type Status = "open" | "done" | "answered" | "dismissed" | "auto_resolved" | "expired" | "superseded" | "withdrawn";
-
-export interface Resolution {
-	action: string;
-	answer?: string;
-	note?: string;
-	by: string;
-	at: string;
-	delivered?: { via: string; to?: string; at: string };
-	deliveryState?: string;
-}
-
-export interface Note {
-	text: string;
-	by: string;
-	at: string;
-}
-
-export interface Item {
-	id: string;
-	kind: Kind;
-	category: Category;
-	title: string;
-	why?: string;
-	detail?: string;
-	command?: { text: string; runOn?: string };
-	options: string[];
-	assumed?: string;
-	blocking: boolean;
-	priority: Priority;
-	group: string;
-	createdAt: string;
-	updatedAt?: string;
-	status: Status;
-	resolution?: Resolution;
-	notes: Note[];
-	askedCount: number;
-}
-
-export interface Group {
-	key: string;
-	machine: string;
-	kind: string;
-	sessionId?: string;
-	sessionName?: string;
-	jobId?: string;
-	state: string;
-	lastSeen: string;
-	projectIds: string[];
-}
-
-export interface TodosFile {
-	schema: 1;
-	rev: number;
-	updatedAt: string;
-	hub: { machine: string; daemonPid: number; heartbeatAt: string };
-	pm: { sessionIds: string[]; projectIds: string[] };
-	groups: Record<string, Group>;
-	items: Item[];
-}
-
-export type ReadResult =
-	| { kind: "ok"; file: TodosFile }
-	| { kind: "missing" }
-	| { kind: "unreadable"; error: string }
-	| { kind: "schema"; schema: unknown };
+export type {
+	Category,
+	Group,
+	Item,
+	Kind,
+	Note,
+	Priority,
+	ReadResult,
+	Resolution,
+	Status,
+	TodosFile,
+} from "../api.ts";
 
 const CATEGORIES = new Set<Category>([
 	"sudo",
@@ -99,7 +41,16 @@ const CATEGORIES = new Set<Category>([
 	"other",
 ]);
 const PRIORITIES = new Set<Priority>(["low", "normal", "urgent"]);
-const STATUSES = new Set<Status>(["open", "done", "answered", "dismissed", "auto_resolved", "expired", "superseded", "withdrawn"]);
+const STATUSES = new Set<Status>([
+	"open",
+	"done",
+	"answered",
+	"dismissed",
+	"auto_resolved",
+	"expired",
+	"superseded",
+	"withdrawn",
+]);
 
 type Obj = Record<string, unknown>;
 
@@ -268,7 +219,10 @@ export function pmStateDir(env: Record<string, string | undefined>): string {
 /** The daemon counts as alive when its heartbeat is at most this old. */
 export const HEARTBEAT_MAX_AGE_MS = 15_000;
 
-export function daemonLiveness(file: TodosFile, now: number): { alive: boolean; ageMs: number | null } {
+export function daemonLiveness(
+	file: TodosFile,
+	now: number,
+): { alive: boolean; ageMs: number | null } {
 	const t = Date.parse(file.hub.heartbeatAt);
 	if (Number.isNaN(t)) return { alive: false, ageMs: null };
 	const ageMs = Math.max(0, now - t);

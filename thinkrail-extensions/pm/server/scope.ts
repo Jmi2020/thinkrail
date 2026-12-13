@@ -1,29 +1,9 @@
 // Which to-dos a panel shows: the PM project's panel shows every session; any other project's panel shows its
 // own sessions; "No project" groups come last (PM-SPEC.md §11.3).
 
-import type { Group, Item, Priority, TodosFile } from "./todos.ts";
+import type { Group, GroupView, Item, Priority, ScopedView, ScopeMode, TodosFile } from "../api.ts";
 
-export type ScopeMode = "auto" | "project" | "all";
-
-export interface GroupView {
-	key: string;
-	title: string;
-	state: string;
-	noProject: boolean;
-	items: Item[];
-}
-
-export interface ResolvedRow extends Item {
-	groupTitle: string;
-}
-
-export interface ScopedView {
-	inPmProject: boolean;
-	effective: "project" | "all";
-	groups: GroupView[];
-	resolved: ResolvedRow[];
-	counts: { actions: number; infos: number };
-}
+export type { GroupView, ResolvedRow, ScopedView, ScopeMode } from "../api.ts";
 
 const RESOLVED_LIMIT = 50;
 const RANK: Record<Priority, number> = { urgent: 0, normal: 1, low: 2 };
@@ -69,7 +49,11 @@ export function scopeTodos(file: TodosFile, projectId: string | null, mode: Scop
 			items,
 		};
 	});
-	groups.sort((a, b) => Number(a.noProject) - Number(b.noProject) || byPriorityThenNewest(a.items[0], b.items[0]));
+	// Every listed group has at least one item (empty ones are never created).
+	const first = (g: GroupView) => g.items[0] as Item;
+	groups.sort(
+		(a, b) => Number(a.noProject) - Number(b.noProject) || byPriorityThenNewest(first(a), first(b)),
+	);
 	const resolved = file.items
 		.filter((it) => it.status !== "open" && it.resolution && inScope(it.group))
 		.sort((a, b) => (b.resolution?.at ?? "").localeCompare(a.resolution?.at ?? ""))
@@ -81,7 +65,10 @@ export function scopeTodos(file: TodosFile, projectId: string | null, mode: Scop
 		effective,
 		groups,
 		resolved,
-		counts: { actions: open.filter((i) => i.kind === "action").length, infos: open.filter((i) => i.kind === "info").length },
+		counts: {
+			actions: open.filter((i) => i.kind === "action").length,
+			infos: open.filter((i) => i.kind === "info").length,
+		},
 	};
 }
 
