@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "rev": 42,
+  "updated_at": "2026-12-13T20:15:05Z",
+  "hub": {
+    "machine": "studio",
+    "daemon_pid": 51234,
+    "heartbeat_at": "2026-12-13T20:15:05Z"
+  },
+  "pm": {
+    "sessions": [
+      { "session_id": "5a1d2c3b-0000-4000-8000-00000000a0a0", "cwd": "/Users/me/code/pm" }
+    ],
+    "thinkrail_project_ids": ["11111111-2222-4333-8444-555555555555"]
+  },
+  "groups": {
+    "studio:a0a0a0a0-0000-4000-8000-000000000001": {
+      "machine": "studio",
+      "kind": "claude",
+      "session_id": "a0a0a0a0-0000-4000-8000-000000000001",
+      "session_name": "review-garden-layout",
+      "cwd": "/Users/me/code/garden",
+      "state": "working",
+      "last_seen": "2026-12-13T20:15:03Z",
+      "thinkrail_project_ids": ["66666666-7777-4888-8999-aaaaaaaaaaaa"],
+      "project_match": "path"
+    },
+    "studio:b0b0b0b0-0000-4000-8000-000000000002": {
+      "machine": "studio",
+      "kind": "claude",
+      "session_id": "b0b0b0b0-0000-4000-8000-000000000002",
+      "session_name": "merge-seed-catalog",
+      "cwd": "/Users/me/code/garden",
+      "state": "idle",
+      "last_seen": "2026-12-13T20:15:03Z",
+      "thinkrail_project_ids": ["66666666-7777-4888-8999-aaaaaaaaaaaa"],
+      "project_match": "path"
+    }
+  },
+  "items": [
+    {
+      "id": "q-20261213T200101Z-studio-a1b2c3",
+      "kind": "action",
+      "category": "question",
+      "title": "Use the 2026-11 calibration set for the soil survey?",
+      "detail": "Use the 2026-11 calibration set for the soil survey?\nThe 2026-12 set is missing two samples.",
+      "options": ["yes", "no"],
+      "assumed": "yes",
+      "blocking": false,
+      "priority": "normal",
+      "origin": {
+        "machine": "studio",
+        "kind": "claude",
+        "session_id": "a0a0a0a0-0000-4000-8000-000000000001",
+        "session_name": "review-garden-layout",
+        "cwd": "/Users/me/code/garden",
+        "added_by": "worker"
+      },
+      "group": "studio:a0a0a0a0-0000-4000-8000-000000000001",
+      "created_at": "2026-12-13T20:01:01Z",
+      "updated_at": "2026-12-13T20:09:44Z",
+      "status": "open",
+      "notes": [
+        { "text": "survey-soil-samples found the 2026-12 set is incomplete.", "by": "pm", "at": "2026-12-13T20:02:10Z" },
+        { "text": "Asked again after the registry rebuild.", "by": "daemon", "at": "2026-12-13T20:09:44Z" }
+      ],
+      "asked_count": 2,
+      "aliases": ["q-20261213T200944Z-studio-d4e5f6"]
+    },
+    {
+      "id": "q-20261213T194500Z-studio-0f0f0f",
+      "kind": "action",
+      "category": "question",
+      "title": "Merge the seed catalog to main, or keep the branch?",
+      "options": ["merge", "keep branch"],
+      "assumed": "keep branch",
+      "blocking": false,
+      "priority": "urgent",
+      "origin": {
+        "machine": "studio",
+        "kind": "claude",
+        "session_id": "b0b0b0b0-0000-4000-8000-000000000002",
+        "session_name": "merge-seed-catalog",
+        "cwd": "/Users/me/code/garden",
+        "added_by": "worker"
+      },
+      "group": "studio:b0b0b0b0-0000-4000-8000-000000000002",
+      "created_at": "2026-12-13T19:45:00Z",
+      "updated_at": "2026-12-13T20:05:30Z",
+      "status": "answered",
+      "resolution": {
+        "action": "answer",
+        "answer": "merge",
+        "note": "Squash it.",
+        "by": "user:panel",
+        "at": "2026-12-13T20:05:00Z",
+        "delivered": { "via": "pm", "to": "uds:/tmp/cc-socks/85339.sock", "at": "2026-12-13T20:05:30Z" },
+        "delivery_state": "delivered"
+      },
+      "asked_count": 1
+    },
+    {
+      "id": "td-20261213T201000Z-studio-777777",
+      "kind": "info",
+      "category": "finding",
+      "title": "Disk on the build box is 91% full",
+      "why": "Builds there may start failing.",
+      "blocking": false,
+      "priority": "low",
+      "origin": {
+        "machine": "studio",
+        "kind": "claude",
+        "session_id": "a0a0a0a0-0000-4000-8000-000000000001",
+        "session_name": "review-garden-layout",
+        "added_by": "worker"
+      },
+      "group": "studio:a0a0a0a0-0000-4000-8000-000000000001",
+      "created_at": "2026-12-13T20:10:00Z",
+      "status": "open",
+      "asked_count": 1
+    }
+  ]
+}

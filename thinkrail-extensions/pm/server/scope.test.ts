@@ -1,0 +1,88 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { badgeCount, scopeTodos } from "./scope.ts";
+import { parseTodos, type TodosFile } from "./todos.ts";
+
+const PM_PROJECT = "11111111-2222-4333-8444-555555555555";
+const GARDEN = "66666666-7777-4888-8999-aaaaaaaaaaaa";
+
+function golden(): TodosFile {
+	const r = parseTodos(readFileSync(join(import.meta.dir, "fixtures/todos.v1.json"), "utf8"));
+	if (r.kind !== "ok") throw new Error(r.kind);
+	return r.file;
+}
+
+function item(id: string, group: string, priority: "low" | "normal" | "urgent", createdAt: string) {
+	return {
+		id,
+		kind: "action" as const,
+		category: "question" as const,
+		title: id,
+		options: [],
+		blocking: false,
+		priority,
+		group,
+		createdAt,
+		status: "open" as const,
+		notes: [],
+		askedCount: 1,
+	};
+}
+
+describe("scopeTodos", () => {
+	test("auto in the PM project shows every session", () => {
+		const v = scopeTodos(golden(), PM_PROJECT, "auto");
+		expect(v.inPmProject).toBe(true);
+		expect(v.effective).toBe("all");
+		expect(v.groups.flatMap((g) => g.items.map((i) => i.id)).sort()).toEqual(
+			["q-20261213T200101Z-studio-a1b2c3", "td-20261213T201000Z-studio-777777"].sort(),
+		);
+	});
+
+	test("auto elsewhere shows only that project's sessions; groups with nothing open are hidden", () => {
+		const v = scopeTodos(golden(), "some-other-project", "auto");
+		expect(v.inPmProject).toBe(false);
+		expect(v.effective).toBe("project");
+		expect(v.groups).toEqual([]);
+		const a = scopeTodos(golden(), GARDEN, "auto");
+		expect(a.groups).toHaveLength(1);
+		expect(a.groups[0].title).toBe("studio · review-garden-layout");
+		expect(a.groups[0].state).toBe("working");
+	});
+
+	test("urgent first, then normal, then low, newest first; No project last", () => {
+		const f = golden();
+		f.items = [
+			item("old-normal", "m:a", "normal", "2026-12-13T10:00:00Z"),
+			item("new-normal", "m:a", "normal", "2026-12-13T12:00:00Z"),
+			item("low", "m:a", "low", "2026-12-13T13:00:00Z"),
+			item("urgent", "m:a", "urgent", "2026-12-13T09:00:00Z"),
+			item("loose", "m:cli", "urgent", "2026-12-13T14:00:00Z"),
+		];
+		f.groups = {
+			"m:a": { key: "m:a", machine: "m", kind: "claude", sessionName: "a", state: "idle", lastSeen: "2026-12-13T14:00:00Z", projectIds: [GARDEN] },
+		};
+		const v = scopeTodos(f, GARDEN, "all");
+		expect(v.groups.map((g) => g.key)).toEqual(["m:a", "m:cli"]);
+		expect(v.groups[0].items.map((i) => i.id)).toEqual(["urgent", "new-normal", "old-normal", "low"]);
+		expect(v.groups[1].noProject).toBe(true);
+		expect(v.groups[1].title).toBe("No project");
+		expect(scopeTodos(f, GARDEN, "project").groups.map((g) => g.key)).toEqual(["m:a"]);
+	});
+
+	test("counts and resolved list", () => {
+		const v = scopeTodos(golden(), PM_PROJECT, "all");
+		expect(v.counts).toEqual({ actions: 1, infos: 1 });
+		expect(v.resolved.map((r) => r.id)).toEqual(["q-20261213T194500Z-studio-0f0f0f"]);
+		expect(v.resolved[0].groupTitle).toBe("studio · merge-seed-catalog");
+	});
+});
+
+describe("badgeCount", () => {
+	test("open questions in scope", () => {
+		expect(badgeCount(golden(), GARDEN, "auto")).toBe(1);
+		expect(badgeCount(golden(), "elsewhere", "auto")).toBe(0);
+		expect(badgeCount(golden(), PM_PROJECT, "auto")).toBe(1);
+	});
+});
