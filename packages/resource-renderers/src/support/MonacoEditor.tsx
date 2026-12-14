@@ -244,6 +244,12 @@ export default function MonacoEditor({
 
 	useLayoutEffect(() => {
 		saveRef.current?.setEditable(editable);
+		// The read-only mark is set on focus and cleared on blur; an editor that changes mode while
+		// focused (the tab's metadata lands, a reconnect) must not keep the other mode's mark.
+		const container = containerRef.current;
+		if (!container) return;
+		if (editable) container.removeAttribute("data-text-entry");
+		else if (editorRef.current?.hasTextFocus()) container.setAttribute("data-text-entry", "false");
 	}, [editable]);
 
 	useLayoutEffect(() => {

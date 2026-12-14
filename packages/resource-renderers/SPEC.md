@@ -1176,7 +1176,9 @@ questionnaire) keep their Tab order and never compete for a region's landing.
   consumed before Monaco types it, so no "Cannot edit" message. The container carries `data-key-scope="reader"` and, while the read-only text
   has focus, `data-text-entry="false"`: the app's text-entry rule then lets plain keys through (hint
   mode's `F`), and its Esc ladder takes Esc back to the Files tree ([[submodule-web-shell]]). An editable
-  editor keeps typing every letter.
+  editor keeps typing every letter. The mark follows the mode, not only focus: a focused editor that turns
+  editable (its tab's metadata lands, a reconnect restores the editing contract) drops it at once, and one
+  that turns read-only takes it, so a focused draft never passes a typed `F` to hint mode.
 - **HTML, images, SVG and LFS/binary cards** have no reading surface and no `data-focus-default`, so
   a keyboard open lands on the tab button and F6 on the region's usual target. An HTML frame must never be
   a landing: once focused it owns every key, and F6, Esc, Mod+Shift+E and the global chords die inside it
