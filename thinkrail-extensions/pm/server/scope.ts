@@ -41,9 +41,11 @@ export function scopeTodos(file: TodosFile, projectId: string | null, mode: Scop
 		items.sort(byPriorityThenNewest);
 		const g = file.groups[key];
 		const noProject = (g?.projectIds.length ?? 0) === 0;
+		const session = groupTitle(key, g, items[0]);
 		return {
 			key,
-			title: noProject ? "No project" : groupTitle(key, g, items[0]),
+			title: noProject ? "No project" : session,
+			session,
 			state: g?.state ?? "unknown",
 			noProject,
 			items,
@@ -58,7 +60,11 @@ export function scopeTodos(file: TodosFile, projectId: string | null, mode: Scop
 		.filter((it) => it.status !== "open" && it.resolution && inScope(it.group))
 		.sort((a, b) => (b.resolution?.at ?? "").localeCompare(a.resolution?.at ?? ""))
 		.slice(0, RESOLVED_LIMIT)
-		.map((it) => ({ ...it, groupTitle: groupTitle(it.group, file.groups[it.group], it) }));
+		.map((it) => ({
+			...it,
+			groupTitle: groupTitle(it.group, file.groups[it.group], it),
+			sessionId: file.groups[it.group]?.sessionId,
+		}));
 	const open = groups.flatMap((g) => g.items);
 	return {
 		inPmProject,

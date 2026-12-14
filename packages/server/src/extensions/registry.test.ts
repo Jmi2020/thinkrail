@@ -31,6 +31,7 @@ describe("server extension registry", () => {
 			"@thinkrail/ext-next-steps/server",
 			"@thinkrail/ext-outputs/server",
 			"@thinkrail/ext-session-insights/server",
+			"@thinkrail/ext-pm/server",
 		]);
 		expect(new Set(specifiers).size).toBe(specifiers.length);
 		for (const entry of builtinServerExtensions) {
@@ -45,6 +46,7 @@ describe("server extension registry", () => {
 			"next-steps",
 			"outputs",
 			"session-insights",
+			"pm",
 		]);
 	});
 

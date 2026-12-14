@@ -1207,6 +1207,18 @@ test("extension.list reflects disabledExtensions written through settings.update
 				?.extension.apiVersion,
 			kind: "builtin",
 		},
+		{
+			name: "pm",
+			title: "Your to-dos",
+			description: expect.any(String),
+			enabled: true,
+			tools: [],
+			hasParentExtensions: false,
+			hasChildExtensions: false,
+			apiVersion: serverExtensions().find((entry) => entry.extension.name === "pm")?.extension
+				.apiVersion,
+			kind: "builtin",
+		},
 	]);
 	await handleRequest(
 		"settings.update",
@@ -1220,6 +1232,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 		{ name: "next-steps", enabled: true },
 		{ name: "outputs", enabled: true },
 		{ name: "session-insights", enabled: true },
+		{ name: "pm", enabled: true },
 	]);
 	await handleRequest("settings.update", { config: { disabledExtensions: [] } }, CTX);
 	expect(await handleRequest("extension.list", {}, CTX)).toMatchObject([
@@ -1229,6 +1242,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 		{ name: "next-steps", enabled: true },
 		{ name: "outputs", enabled: true },
 		{ name: "session-insights", enabled: true },
+		{ name: "pm", enabled: true },
 	]);
 });
 

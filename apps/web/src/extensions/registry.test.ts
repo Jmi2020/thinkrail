@@ -3,6 +3,7 @@ import askUserQuestion from "@thinkrail/ext-ask-user-question/web";
 import hintMode from "@thinkrail/ext-hint-mode/web";
 import nextSteps from "@thinkrail/ext-next-steps/web";
 import outputs from "@thinkrail/ext-outputs/web";
+import pm from "@thinkrail/ext-pm/web";
 import sessionInsights from "@thinkrail/ext-session-insights/web";
 import visualize, { MermaidView } from "@thinkrail/ext-visualize/web";
 import type {
@@ -52,6 +53,7 @@ test("the ordered web registry composes the public visualize descriptor without 
 		nextSteps,
 		outputs,
 		sessionInsights,
+		pm,
 	]);
 	expect(typeof MermaidView).toBe("function");
 	for (let i = 0; i < 2; i++) {
@@ -116,12 +118,14 @@ test("the switch decides which global contributions mount; tool renderers stay r
 		nextSteps,
 		outputs,
 		sessionInsights,
+		pm,
 	]);
 	expect(enabledWebExtensions(["hint-mode", "visualize"])).toEqual([
 		askUserQuestion,
 		nextSteps,
 		outputs,
 		sessionInsights,
+		pm,
 	]);
 	registerWebExtensions();
 	expect(getToolRenderer("visualize")).toBe(visualize.toolRenderers.visualize.renderer);
@@ -131,6 +135,7 @@ test("Settings lists only the titled web extensions without tools or panels that
 	const server = new Set(["visualize", "ask-user-question", "web-access"]);
 	expect(askUserQuestion.title).toBe("tools.ask.extensionTitle");
 	expect(sessionInsights.title).toBe("sessionInsights.panel.title");
+	expect(pm.title).toBe("pm.panel.title");
 	expect(webOnlyExtensions(server).map((extension) => extension.name)).toEqual(["hint-mode"]);
 	expect(webOnlyExtensions(new Set([...server, "hint-mode"]))).toEqual([]);
 	expect(webOnlyExtensions(new Set()).map((extension) => extension.name)).toEqual(["hint-mode"]);
@@ -141,11 +146,13 @@ test("commands are listed for every extension in registry order, the switched-of
 		{ extension: "ask-user-question", enabled: true, commands: askUserQuestion.commands },
 		{ extension: "hint-mode", enabled: true, commands: hintMode.commands },
 		{ extension: "session-insights", enabled: true, commands: sessionInsights.commands },
+		{ extension: "pm", enabled: true, commands: pm.commands },
 	]);
-	expect(webExtensionCommands(["hint-mode"])).toEqual([
+	expect(webExtensionCommands(["hint-mode", "pm"])).toEqual([
 		{ extension: "ask-user-question", enabled: true, commands: askUserQuestion.commands },
 		{ extension: "hint-mode", enabled: false, commands: hintMode.commands },
 		{ extension: "session-insights", enabled: true, commands: sessionInsights.commands },
+		{ extension: "pm", enabled: false, commands: pm.commands },
 	]);
 });
 
@@ -228,6 +235,38 @@ test("session insights opens its hub from the rail with ⌃⌥I / Ctrl+Alt+I and
 		expect(scopes.length).toBeGreaterThan(0);
 		expect(matchLocal(resolved, scopes, { ...press, ctrlKey: true, metaKey: false })).toBeNull();
 	}
+});
+
+test("Your to-dos opens from the rail with ⌃⌥P / Ctrl+Alt+P, badged with the open questions, lazily loaded and tool-free", async () => {
+	expect(pm).not.toHaveProperty("toolRenderers");
+	expect(pm.commands).toEqual([
+		{
+			id: "pm.openTodos",
+			title: "pm.keys.openTodos",
+			chords: [{ code: "KeyP", key: "P", ctrl: true, alt: true }],
+		},
+	]);
+	expect(Object.hasOwn(EN, pm.commands[0]?.title ?? "")).toBe(true);
+	const { todos } = pm.panels;
+	expect(todos.title).toBe("pm.panel.title");
+	expect(todos.scopes).toEqual(["project"]);
+	expect(todos.rail).toEqual({ command: "pm.openTodos" });
+	expect(todos).not.toHaveProperty("chatAction");
+	expect(todos.badge).toEqual({ query: "todos.badge", label: "pm.panel.badge" });
+	expect(
+		["_one", "_other"].map((plural) => Object.hasOwn(EN, `${todos.badge.label}${plural}`)),
+	).toEqual([true, true]);
+	expect(isMessageKey(todos.keywords)).toBe(true);
+	for (const platform of PLATFORMS) {
+		const resolved = resolveKeybindings({ platform, extensions: webExtensionCommands([]) });
+		const press = { code: "KeyP", key: "p", altKey: true, shiftKey: false };
+		expect(matchKeybinding(resolved, { ...press, ctrlKey: true, metaKey: false })).toBe(
+			"pm.openTodos",
+		);
+		expect(matchKeybinding(resolved, { ...press, ctrlKey: false, metaKey: true })).toBeNull();
+	}
+	const loaded = await todos.load();
+	expect(typeof loaded.default).toBe("function");
 });
 
 test("a panel's rail command is one of its own extension's global commands", () => {
@@ -377,6 +416,7 @@ test("session insights declares its project-scoped Sessions panel, a per-session
 		"session-insights/sessions",
 		"session-insights/session",
 		"session-insights/compare",
+		"pm/todos",
 	]);
 	for (const declaration of [registered?.declaration, session?.declaration, compare?.declaration]) {
 		const loaded = await declaration?.load();

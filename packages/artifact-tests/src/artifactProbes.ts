@@ -490,8 +490,28 @@ async function assertSessionInsightsListsTheChat({
 	}
 }
 
+/** A project id no PM session maps to: its badge counts nothing, with or without PM's to-do file. */
+const PM_PROBE_PROJECT = "artifact-smoke-no-such-project";
+
+async function assertPmBadgeAnswers({ socket }: QueryProbeContext): Promise<void> {
+	const badge = (await within(
+		rpc(socket, "extension.query", {
+			extension: "pm",
+			method: "todos.badge",
+			params: { projectId: PM_PROBE_PROJECT },
+		}),
+		10_000,
+		"pm todos.badge",
+	)) as { count?: unknown };
+	assert(
+		badge.count === 0,
+		`pm todos.badge answered other than { count: 0 }: ${JSON.stringify(badge)}`,
+	);
+}
+
 const QUERY_PROBES: Readonly<Record<string, (context: QueryProbeContext) => Promise<void>>> = {
 	"session-insights": assertSessionInsightsListsTheChat,
+	pm: assertPmBadgeAnswers,
 };
 
 async function assertRegistryExtensionsLoad(context: QueryProbeContext): Promise<void> {

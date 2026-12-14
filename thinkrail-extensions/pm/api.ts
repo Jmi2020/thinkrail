@@ -95,7 +95,10 @@ export type ScopeMode = "auto" | "project" | "all";
 
 export interface GroupView {
 	key: string;
+	/** "No project" for a group mapped to no project, else the session's name (as `session`). */
 	title: string;
+	/** `<machine> · <session name, else job id, else kind>`, also for a group mapped to no project. */
+	session: string;
 	state: string;
 	noProject: boolean;
 	items: Item[];
@@ -103,6 +106,8 @@ export interface GroupView {
 
 export interface ResolvedRow extends Item {
 	groupTitle: string;
+	/** The group's Claude Code session id, when it is a session (for the panel's resume command). */
+	sessionId?: string | undefined;
 }
 
 export interface ScopedView {

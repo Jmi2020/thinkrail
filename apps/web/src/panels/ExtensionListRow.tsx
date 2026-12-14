@@ -11,6 +11,7 @@ import {
 	RiPuzzle2Line,
 	RiPuzzleLine,
 	RiQuestionAnswerLine,
+	RiQuestionnaireLine,
 } from "@remixicon/react";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
@@ -39,6 +40,7 @@ const BUILTIN_ICONS: Readonly<Record<string, RemixiconComponentType>> = {
 	"hint-mode": RiKeyboardLine,
 	"next-steps": RiArrowRightCircleLine,
 	outputs: RiFileList3Line,
+	pm: RiQuestionnaireLine,
 	"session-insights": RiBarChartBoxLine,
 	visualize: RiFlowChart,
 	"web-access": RiGlobalLine,

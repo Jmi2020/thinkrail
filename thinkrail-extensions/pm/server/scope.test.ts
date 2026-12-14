@@ -88,6 +88,9 @@ describe("scopeTodos", () => {
 		]);
 		expect(at(v.groups, 1).noProject).toBe(true);
 		expect(at(v.groups, 1).title).toBe("No project");
+		// The session stays named, so two groups under "No project" can be told apart.
+		expect(at(v.groups, 1).session).toBe("m · cli");
+		expect(at(v.groups, 0).session).toBe("m · a");
 		expect(scopeTodos(f, GARDEN, "project").groups.map((g) => g.key)).toEqual(["m:a"]);
 	});
 
@@ -96,6 +99,13 @@ describe("scopeTodos", () => {
 		expect(v.counts).toEqual({ actions: 1, infos: 1 });
 		expect(v.resolved.map((r) => r.id)).toEqual(["q-20261213T194500Z-studio-0f0f0f"]);
 		expect(at(v.resolved, 0).groupTitle).toBe("studio · merge-seed-catalog");
+		// The panel's resume command needs the session id; a group without one (a job, the CLI) has none.
+		expect(at(v.resolved, 0).sessionId).toBe("b0b0b0b0-0000-4000-8000-000000000002");
+		const f = golden();
+		const answered = f.items.find((i) => i.status === "answered");
+		if (!answered) throw new Error("no answered item");
+		answered.group = "studio:job:nightly";
+		expect(at(scopeTodos(f, PM_PROJECT, "all").resolved, 0).sessionId).toBeUndefined();
 	});
 });
 

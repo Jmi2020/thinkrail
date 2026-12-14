@@ -88,6 +88,7 @@ export interface ExtensionsModelInput {
 
 const BUILTIN_DESCRIPTIONS: Readonly<Record<string, MessageKey>> = {
 	"next-steps": "settings.extensions.next-steps.description",
+	pm: "settings.extensions.pm.description",
 	"session-insights": "settings.extensions.session-insights.description",
 	visualize: "settings.extensions.visualize.description",
 	"web-access": "settings.extensions.web-access.description",

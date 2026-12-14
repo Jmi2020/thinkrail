@@ -1,6 +1,7 @@
 import askUserQuestion from "@thinkrail/ext-ask-user-question/server";
 import nextSteps from "@thinkrail/ext-next-steps/server";
 import outputs from "@thinkrail/ext-outputs/server";
+import pm from "@thinkrail/ext-pm/server";
 import sessionInsights from "@thinkrail/ext-session-insights/server";
 import visualize from "@thinkrail/ext-visualize/server";
 import webAccess from "@thinkrail/ext-web-access/server";
@@ -20,6 +21,7 @@ export const builtinServerExtensions: readonly ServerExtensionEntry[] = [
 	{ specifier: "@thinkrail/ext-next-steps/server", extension: nextSteps },
 	{ specifier: "@thinkrail/ext-outputs/server", extension: outputs },
 	{ specifier: "@thinkrail/ext-session-insights/server", extension: sessionInsights },
+	{ specifier: "@thinkrail/ext-pm/server", extension: pm },
 ];
 
 const WEB_ONLY_BUILTIN_EXTENSION_NAMES: readonly string[] = ["hint-mode"];
