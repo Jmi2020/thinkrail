@@ -138,18 +138,17 @@ describe("the to-do poller", () => {
 		poller.stop();
 	});
 
-	test("the extension switched off, an older host, or a failure stop the loop until Retry", async () => {
+	test("the extension switched off or an older host stop the loop until Retry", async () => {
 		jest.useFakeTimers();
 		for (const [code, problem] of [
 			["EXTENSION_DISABLED", "disabled"],
 			["UNKNOWN_EXTENSION_QUERY", "updateHost"],
-			["INTERNAL", "failed"],
 		] as const) {
 			const { calls, poller, last, call } = harness();
 			call(0).reject(new CodedError(code));
 			await flush();
 			expect(last()).toMatchObject({ problem, busy: false, shown: null });
-			jest.advanceTimersByTime(POLL_MS * 5);
+			jest.advanceTimersByTime(POLL_MS * 20);
 			expect(calls).toHaveLength(1);
 			poller.retry();
 			expect(last()).toMatchObject({ problem: null, busy: true });
@@ -159,6 +158,37 @@ describe("the to-do poller", () => {
 			expect(last()).toMatchObject({ problem: null, busy: false, shown: { kind: "ok" } });
 			poller.stop();
 		}
+	});
+
+	test("a failure keeps asking, backing off from 2 s doubling to 30 s, until an answer resets it", async () => {
+		jest.useFakeTimers();
+		const { calls, poller, last, call } = harness();
+		call(0).reject(new CodedError("INTERNAL"));
+		await flush();
+		expect(last()).toMatchObject({ problem: "failed", busy: false });
+		// After failure n (1-based) the next ask comes min(2 s × 2^(n-1), 30 s) later.
+		const waits = [2000, 4000, 8000, 16000, 30000, 30000];
+		for (const [n, wait] of waits.entries()) {
+			jest.advanceTimersByTime(wait - 1);
+			expect(calls).toHaveLength(n + 1);
+			jest.advanceTimersByTime(1);
+			expect(calls).toHaveLength(n + 2);
+			if (n < waits.length - 1) {
+				call(n + 1).reject(new Error("socket closed"));
+				await flush();
+				expect(last()).toMatchObject({ problem: "failed" });
+			}
+		}
+		call(6).resolve(okAnswer(VIEW));
+		await flush();
+		expect(last()).toMatchObject({ problem: null, shown: { kind: "ok" } });
+		jest.advanceTimersByTime(POLL_MS);
+		expect(calls).toHaveLength(8);
+		call(7).reject(new Error("blip"));
+		await flush();
+		jest.advanceTimersByTime(POLL_MS);
+		expect(calls).toHaveLength(9);
+		poller.stop();
 	});
 
 	test("a failure over a shown list keeps the list; Retry forgets the stamp", async () => {

@@ -62,9 +62,10 @@ PM and the extension never write the same file.
   `~/.local/state/pm`.
   - Only the PM daemon writes it, atomically.
   - The reader re-parses only when inode, size or modification time change.
-  - Parsing is tolerant. The schema must be exactly 1. An item without an id, title, creation time or
-    valid kind, or with an unknown status, is skipped. An unknown category reads as `other` and an
-    unknown priority as `normal`.
+  - Parsing is tolerant. The schema must be exactly 1. An item without an id, title or creation time is
+    skipped. Values from a newer daemon never hide an item: an unknown kind reads as `action`, an unknown
+    category as `other`, an unknown priority as `normal`, and an unknown status as `unknown`, which is
+    listed with the open items but not counted in the badge (it may be a closed state).
   - The daemon counts as alive while its heartbeat is at most 15 s old.
 - **Writes** one click file per action into `resolutions/` under the extension's own data folder
   (`<ThinkRail data dir>/extensions/pm/`), and nowhere else.
@@ -83,7 +84,9 @@ PM and the extension never write the same file.
   - The last stamp goes along as `since`, and an `unchanged` answer keeps the view.
   - New params or Retry abort the ask in flight and ask again without a stamp. The last list stays visible
     (`aria-busy`) meanwhile.
-  - A failed ask stops the loop until Retry, keeping a list already shown under an error bar.
+  - A failed ask keeps a list already shown under an error bar with Retry, and asks again on its own,
+    backing off from 2 s doubling to 30 s; an answer resets the pause. The extension switched off, or an
+    older host, stops the loop until Retry.
   - Resolved rows are always asked for, because the collapsed section shows their count.
 - **Toolbar.**
   - Scope: "This project" or "All sessions". The default `auto` means all sessions in the PM project and

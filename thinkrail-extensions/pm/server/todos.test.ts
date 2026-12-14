@@ -61,7 +61,7 @@ describe("parseTodos", () => {
 			{
 				id: "b",
 				kind: "reminder",
-				title: "bad kind",
+				title: "unknown kind",
 				created_at: "2026-12-13T20:00:00Z",
 				group: "g",
 			},
@@ -78,10 +78,13 @@ describe("parseTodos", () => {
 		];
 		const r = parseTodos(JSON.stringify(base));
 		if (r.kind !== "ok") throw new Error(r.kind);
-		expect(r.file.items.map((i: Item) => i.id)).toEqual(["a"]);
+		// Items missing an id or a title are skipped; an unknown kind or status (a newer daemon) never hides one.
+		expect(r.file.items.map((i: Item) => i.id)).toEqual(["a", "b", "d"]);
 		expect(at(r.file.items, 0).category).toBe("other");
 		expect(at(r.file.items, 0).priority).toBe("normal");
 		expect(at(r.file.items, 0).status).toBe("open");
+		expect(at(r.file.items, 1).kind).toBe("action");
+		expect(at(r.file.items, 2).status).toBe("unknown");
 	});
 
 	test("withdrawn is a known status", () => {

@@ -53,7 +53,8 @@ function ResolvedItem({
 }) {
 	const t = useT();
 	const mark = pending[row.id];
-	const status = row.status === "open" ? null : t(STATUS_LABEL[row.status]);
+	const status =
+		row.status === "open" || row.status === "unknown" ? null : t(STATUS_LABEL[row.status]);
 	const answer = row.resolution?.answer;
 	const note = row.resolution?.note;
 	return (

@@ -276,3 +276,31 @@ describe("the tab's view state", () => {
 		expect(chooseScope("all", null)).toBe("all");
 	});
 });
+
+describe("the resume command in a real shell", () => {
+	// `claude` stands in as a shell function that prints each argument it gets, NUL-separated, so the test sees
+	// exactly the words a user's shell would pass when they paste the command.
+	const argsOf = (command: string): string[] => {
+		const run = Bun.spawnSync(["/bin/sh", "-c", `claude() { printf '%s\\0' "$@"; }; ${command}`]);
+		expect(run.exitCode).toBe(0);
+		return run.stdout.toString().split("\0").slice(0, -1);
+	};
+
+	test("any answer reaches claude as one argument, unexpanded", () => {
+		const nasty = [
+			`it's "done"`,
+			"$(touch /tmp/pm-pwned) and `id` and $HOME",
+			"line one\nline two\n",
+			"'; rm -rf ~; echo '",
+			"\\ backslash \\' and !history",
+			"x".repeat(4000),
+		];
+		for (const answer of nasty) {
+			const command = resumeCommand("sess-1'$(id)", {
+				title: "Q",
+				resolution: { action: "answer", answer, by: "user:panel", at: "2026-12-13T20:00:00Z" },
+			});
+			expect(argsOf(command)).toEqual(["--resume", "sess-1'$(id)", `The user answered: ${answer}`]);
+		}
+	});
+});

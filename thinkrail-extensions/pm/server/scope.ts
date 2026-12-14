@@ -22,6 +22,11 @@ export function groupTitle(key: string, group: Group | undefined, item?: Item): 
 	return `${group.machine} · ${group.sessionName ?? group.jobId ?? group.kind}`;
 }
 
+/** Listed with the open items: open ones, and ones in a status this panel doesn't know (never hidden). */
+function listedOpen(it: Item): boolean {
+	return it.status === "open" || it.status === "unknown";
+}
+
 export function scopeTodos(file: TodosFile, projectId: string | null, mode: ScopeMode): ScopedView {
 	const inPmProject = projectId !== null && file.pm.projectIds.includes(projectId);
 	const effective = mode === "all" || (mode === "auto" && inPmProject) ? "all" : "project";
@@ -32,7 +37,7 @@ export function scopeTodos(file: TodosFile, projectId: string | null, mode: Scop
 	};
 	const buckets = new Map<string, Item[]>();
 	for (const it of file.items) {
-		if (it.status !== "open" || !inScope(it.group)) continue;
+		if (!listedOpen(it) || !inScope(it.group)) continue;
 		const list = buckets.get(it.group) ?? [];
 		list.push(it);
 		buckets.set(it.group, list);
@@ -57,7 +62,7 @@ export function scopeTodos(file: TodosFile, projectId: string | null, mode: Scop
 		(a, b) => Number(a.noProject) - Number(b.noProject) || byPriorityThenNewest(first(a), first(b)),
 	);
 	const resolved = file.items
-		.filter((it) => it.status !== "open" && it.resolution && inScope(it.group))
+		.filter((it) => !listedOpen(it) && it.resolution && inScope(it.group))
 		.sort((a, b) => (b.resolution?.at ?? "").localeCompare(a.resolution?.at ?? ""))
 		.slice(0, RESOLVED_LIMIT)
 		.map((it) => ({
@@ -82,5 +87,5 @@ export function scopeTodos(file: TodosFile, projectId: string | null, mode: Scop
 export function badgeCount(file: TodosFile, projectId: string | null, mode: ScopeMode): number {
 	return scopeTodos(file, projectId, mode)
 		.groups.flatMap((g) => g.items)
-		.filter((i) => i.kind === "action" && i.category === "question").length;
+		.filter((i) => i.status === "open" && i.kind === "action" && i.category === "question").length;
 }

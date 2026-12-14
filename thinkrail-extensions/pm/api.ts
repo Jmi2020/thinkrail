@@ -24,7 +24,10 @@ export type Status =
 	| "auto_resolved"
 	| "expired"
 	| "superseded"
-	| "withdrawn";
+	| "withdrawn"
+	/** A status this panel doesn't know (a newer daemon): listed with the open items so nothing is hidden, but not
+	 * counted in the badge, since it may be a closed state. Mirrors pm-proto's `Status::Unknown`. */
+	| "unknown";
 
 export interface Resolution {
 	action: string;

@@ -92,10 +92,11 @@ function parseItem(v: unknown): Item | undefined {
 	const id = str(i.id);
 	const title = str(i.title);
 	const createdAt = str(i.created_at);
-	const kind = i.kind === "action" || i.kind === "info" ? i.kind : undefined;
-	if (!id || !title || !createdAt || !kind) return undefined;
-	const rawStatus = i.status === undefined || i.status === null ? "open" : i.status;
-	if (!STATUSES.has(rawStatus as Status)) return undefined;
+	// An unknown kind or status comes from a newer daemon: keep the item visible rather than lose a question.
+	const kind = i.kind === "info" ? "info" : "action";
+	if (!id || !title || !createdAt) return undefined;
+	const raw = i.status === undefined || i.status === null ? "open" : i.status;
+	const status: Status = STATUSES.has(raw as Status) ? (raw as Status) : "unknown";
 	const command = obj(i.command);
 	const cmdText = str(command?.text);
 	return {
@@ -113,7 +114,7 @@ function parseItem(v: unknown): Item | undefined {
 		group: str(i.group) ?? "",
 		createdAt,
 		updatedAt: str(i.updated_at),
-		status: rawStatus as Status,
+		status,
 		resolution: parseResolution(i.resolution),
 		notes: (Array.isArray(i.notes) ? i.notes : []).flatMap((n) => {
 			const o = obj(n);

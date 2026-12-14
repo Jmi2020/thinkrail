@@ -5,6 +5,9 @@ import { listParams, type Problem, problemOf, readListResult } from "./load";
 /** The pause after each answer before the next ask (not a fixed interval). */
 export const POLL_MS = 2000;
 
+/** The longest pause between asks while they keep failing. */
+export const MAX_BACKOFF_MS = 30_000;
+
 export interface PollParams {
 	readonly projectId: string;
 	readonly mode: ScopeMode;
@@ -88,8 +91,10 @@ function shownOf(
 /**
  * Polls `todos.list` 2 s after each answer, only while the page is visible: a poll that came due while hidden
  * runs when the page shows again. The last stamp goes along as `since`, and an `unchanged` answer keeps the
- * shown list. A failure stops the loop until `retry` or `refresh`; an answer of another API version reads as
- * `updateHost`. Starts asking at once.
+ * shown list. A failed ask keeps the shown list and asks again, backing off from 2 s doubling to 30 s, until an
+ * answer resets the pause (the panel stays open all day, so one hiccup must not freeze it). The extension
+ * switched off, or an answer of another API version (`updateHost`), stops the loop until `retry` or `refresh`.
+ * Starts asking at once.
  */
 export function startPoller({
 	query,
@@ -104,22 +109,24 @@ export function startPoller({
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let due = false;
 	let stopped = false;
+	let failures = 0;
 
 	const emit = (next: Partial<PollSnapshot>) => {
 		snapshot = { ...snapshot, ...next };
 		onChange(snapshot);
 	};
 
-	const schedule = () => {
+	const schedule = (delay = POLL_MS) => {
 		clearTimeout(timer);
 		timer = setTimeout(() => {
 			timer = undefined;
 			if (hidden()) due = true;
 			else ask();
-		}, POLL_MS);
+		}, delay);
 	};
 
 	const settle = (value: unknown) => {
+		failures = 0;
 		const at = now();
 		const result = readListResult(value);
 		if (result === null) {
@@ -153,7 +160,12 @@ export function startPoller({
 			(error: unknown) => {
 				if (mine.signal.aborted || stopped) return;
 				controller = null;
-				emit({ problem: problemOf(error), busy: false });
+				const problem = problemOf(error);
+				emit({ problem, busy: false });
+				if (problem === "failed") {
+					failures += 1;
+					schedule(Math.min(POLL_MS * 2 ** (failures - 1), MAX_BACKOFF_MS));
+				}
 			},
 		);
 	}

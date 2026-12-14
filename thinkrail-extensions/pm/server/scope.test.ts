@@ -115,4 +115,18 @@ describe("badgeCount", () => {
 		expect(badgeCount(golden(), "elsewhere", "auto")).toBe(0);
 		expect(badgeCount(golden(), PM_PROJECT, "auto")).toBe(1);
 	});
+
+	test("an item in a status this panel doesn't know is listed with the open ones but not counted", () => {
+		const f = golden();
+		const groupKey = at(f.items, 0).group;
+		f.items.push({
+			...item("q-new-status", groupKey, "normal", "2026-12-13T23:00:00Z"),
+			status: "unknown",
+			resolution: { action: "snooze", by: "user:panel", at: "2026-12-13T23:01:00Z" },
+		});
+		const v = scopeTodos(f, null, "all");
+		expect(v.groups.flatMap((g) => g.items).map((i) => i.id)).toContain("q-new-status");
+		expect(v.resolved.map((r) => r.id)).not.toContain("q-new-status");
+		expect(badgeCount(f, null, "all")).toBe(badgeCount(golden(), null, "all"));
+	});
 });

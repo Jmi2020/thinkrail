@@ -71,7 +71,7 @@ export const STATUS_LABEL = {
 	expired: "pm.status.expired",
 	superseded: "pm.status.superseded",
 	withdrawn: "pm.status.withdrawn",
-} as const satisfies Record<Exclude<Status, "open">, MessageKey>;
+} as const satisfies Record<Exclude<Status, "open" | "unknown">, MessageKey>;
 
 /** Shell commands the panel shows; not translated. */
 export const DAEMON_START = "launchctl kickstart -k gui/$UID/com.pm.daemon";
