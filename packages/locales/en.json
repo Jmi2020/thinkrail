@@ -1957,7 +1957,6 @@
 	"pm.panel.keywords": "pm project manager todo to-dos tasks questions answers sessions claude",
 	"pm.panel.title": "Your to-dos",
 	"pm.resolved.answer": "Answer: {{answer}}",
-	"pm.resolved.delivered": "Delivered at {{time}}",
 	"pm.resolved.deliveredTo": "Delivered to {{to}} at {{time}}",
 	"pm.resolved.note": "Note: {{note}}",
 	"pm.resolved.pending": "Answered, waiting for PM to deliver",

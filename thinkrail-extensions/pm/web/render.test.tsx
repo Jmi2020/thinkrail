@@ -405,7 +405,7 @@ describe("the Resolved section", () => {
 			"Spam Dismissed",
 			"Stale Expired",
 		]);
-		expect(rowsSeen[8]).toMatch(/Reopen Delivered at \S.*$/);
+		expect(rowsSeen[8]).toMatch(/Reopen Delivered to m · s1 at \S.*$/);
 	});
 
 	test("a reopen on its way says Reopening… and turns Reopen off", () => {

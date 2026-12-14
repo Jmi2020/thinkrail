@@ -49,8 +49,16 @@ export function resumeCommand(
 	return `claude --resume ${shellQuote(sessionId)} ${shellQuote(message)}`;
 }
 
+/**
+ * Who got the resolution, as the delivery line names it: PM's `to` when it is a session's name, else the
+ * row's group (PM may record an address such as `uds:/tmp/cc-socks/85339.sock`, or nothing).
+ */
+function recipient(to: string | undefined, row: Pick<ResolvedRow, "groupTitle">): string {
+	return to !== undefined && /^[^/\\:]+$/u.test(to) ? to : row.groupTitle;
+}
+
 export type DeliveryLine =
-	| { kind: "delivered"; to: string | null; at: string }
+	| { kind: "delivered"; to: string; at: string }
 	| { kind: "pending" }
 	| { kind: "sessionEnded"; command: string | null };
 
@@ -62,7 +70,11 @@ export function deliveryLine(row: ResolvedRow): DeliveryLine | null {
 	const resolution = row.resolution;
 	if (!resolution) return null;
 	if (resolution.delivered)
-		return { kind: "delivered", to: resolution.delivered.to ?? null, at: resolution.delivered.at };
+		return {
+			kind: "delivered",
+			to: recipient(resolution.delivered.to, row),
+			at: resolution.delivered.at,
+		};
 	if (resolution.deliveryState === "pending") return { kind: "pending" };
 	if (resolution.deliveryState === "session_ended")
 		return {

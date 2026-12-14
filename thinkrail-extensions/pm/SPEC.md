@@ -110,12 +110,14 @@ PM and the extension never write the same file.
   After a click the card shows "Resolving…" with its controls off until the list reflects the click, or
   for 30 s. The list reflects it when the item leaves the open list (or returns to it for Reopen). A
   refusal shows the server's message; any other failure shows "Couldn't send this to PM. Try again.".
-  After an accepted click the panel asks again at once and calls `refreshBadge`.
+  After an accepted click the panel asks again at once and calls `refreshBadge`. It calls `refreshBadge` again
+  whenever a new list arrives, because the first call can come before PM's daemon has read the click file.
 - **Resolved.** A collapsed section, "Resolved · n". Each row shows:
   - the title, the status and the group;
   - the answer and the note;
   - a delivery line: "Delivered to <to> at <time>", "Answered, waiting for PM to deliver", or "Session
     ended, answer not delivered" with a copyable `claude --resume '<session id>' 'The user answered: …'`.
+    When PM recorded an address (such as `uds:/tmp/…sock`) or no recipient, `<to>` is the row's group.
     The command quotes for a POSIX shell, since the answer is free text;
   - Reopen.
 - **Banner and states.**

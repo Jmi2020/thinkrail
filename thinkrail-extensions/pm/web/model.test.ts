@@ -88,7 +88,7 @@ describe("the list model", () => {
 		);
 	});
 
-	test("the delivery line: delivered first, then waiting for PM, then session ended; else none", () => {
+	test("the delivery line: delivered (to a name, else the group) first, then waiting for PM, then session ended; else none", () => {
 		const at = "2026-12-13T20:05:30Z";
 		expect(
 			deliveryLine(
@@ -110,7 +110,20 @@ describe("the list model", () => {
 					resolution: { action: "done", by: "u", at, delivered: { via: "waiter", at } },
 				}),
 			),
-		).toEqual({ kind: "delivered", to: null, at });
+		).toEqual({ kind: "delivered", to: "m · s1", at });
+		// PM may record an address rather than a name: the line names the session's group instead.
+		expect(
+			deliveryLine(
+				resolved("b2", {
+					resolution: {
+						action: "answer",
+						by: "u",
+						at,
+						delivered: { via: "pm", to: "uds:/tmp/cc-socks/85339.sock", at },
+					},
+				}),
+			),
+		).toEqual({ kind: "delivered", to: "m · s1", at });
 		expect(
 			deliveryLine(
 				resolved("c", {

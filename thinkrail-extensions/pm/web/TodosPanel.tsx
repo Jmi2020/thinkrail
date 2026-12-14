@@ -20,10 +20,16 @@ export default function TodosPanel({ host }: PanelProps) {
 	const poller = useRef<Poller | null>(null);
 	const projectId = host.scope.projectId;
 
+	const lastStamp = useRef<string | null>(null);
 	const onChange = useEffectEvent((next: PollSnapshot) => {
 		setSnapshot(next);
-		const list = next.shown?.kind === "ok" ? next.shown.view : null;
-		setPending((marks) => settlePending(marks, list, Date.now()));
+		const shown = next.shown?.kind === "ok" ? next.shown : null;
+		setPending((marks) => settlePending(marks, shown?.view ?? null, Date.now()));
+		// The list changed (a click reached PM, or new to-dos came): the rail badge asks again too, since a
+		// click's own refresh may come before PM's daemon has read the click file.
+		if (shown === null) return;
+		if (lastStamp.current !== null && shown.stamp !== lastStamp.current) host.refreshBadge?.();
+		lastStamp.current = shown.stamp;
 	});
 	const initialMode = useEffectEvent(() => view.mode);
 	useEffect(() => {

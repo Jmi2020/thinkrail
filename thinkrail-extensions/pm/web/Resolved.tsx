@@ -18,9 +18,7 @@ function DeliveryText({ row, now }: { row: ResolvedRow; now: number | null }) {
 			const time = formatTime(localeOf(t), line.at, now);
 			return (
 				<p data-testid="pm-delivery" className="tr-text-metadata text-feedback-success">
-					{line.to === null
-						? t("pm.resolved.delivered", { time })
-						: t("pm.resolved.deliveredTo", { to: line.to, time })}
+					{t("pm.resolved.deliveredTo", { to: line.to, time })}
 				</p>
 			);
 		}
