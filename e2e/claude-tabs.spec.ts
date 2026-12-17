@@ -54,7 +54,8 @@ if [ -z "$id" ]; then
 		> "$CLAUDE_CONFIG_DIR/projects/demo/$id.jsonl"
 fi
 file="$CLAUDE_CONFIG_DIR/sessions/$$.json"
-leave() { rm -f "$file"; printf '\\033[?1004l'; exit 0; }
+# A hang-up signals the group more than once: ignored here, and so in rm, which it would kill before it deletes.
+leave() { trap '' HUP INT TERM; rm -f "$file"; printf '\\033[?1004l'; exit 0; }
 trap leave HUP INT TERM
 printf '\\033[?1004h'
 printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":1,"kind":"interactive","entrypoint":"cli","name":"Session %.8s","status":"idle"}' \\
