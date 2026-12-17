@@ -27,6 +27,7 @@ function deps(overrides: Partial<ClaudeRelaunchDeps> = {}): ClaudeRelaunchDeps {
 	return {
 		sessions: async () => [],
 		pmLeadRunning: async () => false,
+		tmuxSessionExists: async () => true,
 		transcript: async () => "/t.jsonl",
 		permissionMode: async () => "bypassPermissions",
 		now: () => clock,
@@ -127,6 +128,11 @@ describe("planClaudeRelaunch", () => {
 			command("tmux attach-session -t '=0'"),
 		);
 		expect(await planClaudeRelaunch(pm, deps())).toEqual(command("pm lead --resume"));
+		const elsewhere = deps({
+			pmLeadRunning: async () => true,
+			tmuxSessionExists: async () => false,
+		});
+		expect((await planClaudeRelaunch(pm, elsewhere)).kind).toBe("skip");
 		const { tmuxSession: _, ...direct } = pm;
 		expect((await planClaudeRelaunch(direct, betweenGenerations)).kind).toBe("skip");
 	});

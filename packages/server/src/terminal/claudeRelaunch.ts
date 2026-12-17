@@ -8,6 +8,7 @@ import {
 	isProcessRunning,
 	lastPermissionMode,
 	readClaudeSessions,
+	tmuxSessionExists,
 } from "./claudeSessions";
 
 export type ClaudeRelaunch = { kind: "type"; command: string } | { kind: "skip"; reason: string };
@@ -15,6 +16,7 @@ export type ClaudeRelaunch = { kind: "type"; command: string } | { kind: "skip";
 export interface ClaudeRelaunchDeps {
 	sessions(): Promise<ClaudeSession[]>;
 	pmLeadRunning(): Promise<boolean>;
+	tmuxSessionExists(name: string): Promise<boolean>;
 	transcript(sessionId: string): Promise<string | null>;
 	permissionMode(transcript: string): Promise<string | null>;
 	now(): number;
@@ -36,6 +38,7 @@ export function systemClaudeRelaunch(): ClaudeRelaunchDeps {
 		sessions: async () =>
 			(await readClaudeSessions(claudeConfigDir())).filter(({ pid }) => isProcessRunning(pid)),
 		pmLeadRunning: isPmLeadRunning,
+		tmuxSessionExists,
 		transcript: (sessionId) => findTranscript(claudeConfigDir(), sessionId),
 		permissionMode: lastPermissionMode,
 		now: Date.now,
@@ -59,10 +62,15 @@ export async function planClaudeRelaunch(
 	tab: PersistedClaudeTab,
 	deps: ClaudeRelaunchDeps,
 ): Promise<ClaudeRelaunch> {
-	if (tab.tmuxSession !== undefined) {
-		const inside = (await deps.sessions()).some((s) => s.tmuxSession === tab.tmuxSession);
-		if (inside || (tab.pmLead && (await deps.pmLeadRunning()))) {
-			const target = shellQuote(`=${tab.tmuxSession}`);
+	const { tmuxSession } = tab;
+	if (tmuxSession !== undefined) {
+		const inside = (await deps.sessions()).some((s) => s.tmuxSession === tmuxSession);
+		const pmIsRefreshing = async (): Promise<boolean> =>
+			tab.pmLead === true &&
+			(await deps.tmuxSessionExists(tmuxSession)) &&
+			(await deps.pmLeadRunning());
+		if (inside || (await pmIsRefreshing())) {
+			const target = shellQuote(`=${tmuxSession}`);
 			return { kind: "type", command: `tmux attach-session -t ${target}` };
 		}
 	}

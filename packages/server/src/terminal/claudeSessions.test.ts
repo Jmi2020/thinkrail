@@ -308,7 +308,7 @@ describe("transcripts", () => {
 		const path = join(dir, "t.jsonl");
 		writeFileSync(
 			path,
-			line("bypassPermissions") + `${JSON.stringify({ type: "user", text: line("plan") })}\n`,
+			`${line("bypassPermissions")}${JSON.stringify({ type: "user", text: line("plan") })}\n`,
 		);
 		expect(await lastPermissionMode(path)).toBe("bypassPermissions");
 		expect(await lastPermissionMode(join(dir, "missing"))).toBeNull();

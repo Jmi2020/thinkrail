@@ -239,16 +239,23 @@ async function processParents(): Promise<Map<number, number> | null> {
 	return parents.size > 0 ? parents : null;
 }
 
-async function systemTmuxClients(): Promise<TmuxClient[]> {
+async function runTmux(args: readonly string[]): Promise<string | null> {
 	const path = `${process.env.PATH ?? ""}:${USER_TOOL_FALLBACK_PATH}`;
 	const tmux = Bun.which("tmux", { PATH: path });
-	if (!tmux) return [];
+	if (!tmux) return null;
 	const { TMUX_TMPDIR } = process.env;
-	const result = await runExecutable(
-		[tmux, "-u", "list-clients", "-F", "#{client_pid}\t#{pid}\t#{session_name}"],
-		{ PATH: path, ...(TMUX_TMPDIR ? { TMUX_TMPDIR } : {}) },
-	);
-	return result && !result.timedOut && result.exitCode === 0 ? parseTmuxClients(result.stdout) : [];
+	const env = { PATH: path, ...(TMUX_TMPDIR ? { TMUX_TMPDIR } : {}) };
+	const result = await runExecutable([tmux, "-u", ...args], env);
+	return result && !result.timedOut && result.exitCode === 0 ? result.stdout : null;
+}
+
+async function systemTmuxClients(): Promise<TmuxClient[]> {
+	const format = "#{client_pid}\t#{pid}\t#{session_name}";
+	return parseTmuxClients((await runTmux(["list-clients", "-F", format])) ?? "");
+}
+
+export async function tmuxSessionExists(name: string): Promise<boolean> {
+	return (await runTmux(["has-session", "-t", `=${name}`])) !== null;
 }
 
 async function processCommand(pid: number): Promise<string | null> {
