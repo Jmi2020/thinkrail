@@ -200,14 +200,19 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   on Windows, which has no process-table lookup.
 - **What is remembered:** session id, name, folder, last status, tmux session, and whether `pm lead` runs it,
   in `claude-tabs.json`, saved on every change. It is apart from `terminals.json` because status changes
-  often and that file carries every recording. A failed probe changes nothing.
+  often and that file carries every recording. A failed probe changes nothing. With no session file and nothing
+  followed, the check costs one folder listing and no process snapshot.
 - **Only the host can tell "closed by the user" from "closed with the host".** Claude Code exits the same way
   on `/exit`, Ctrl-C, SIGTERM and a hang-up, so the judgement is about timing. A session is forgotten when its
   tab closes, or when it ended and the host was still running 1 s later. `settleClaudeTabs` runs first in both
   shutdown paths: it stops the watch, so the host's own teardown is never read as the user's, and applies the
   same second, so `/exit` followed by quitting counts as closed. An exit inside that last second is kept: a
-  system shutdown signals the host and the sessions together. `pm lead` gets 30 s while the host runs, because
-  it replaces its session on a refresh and has none for a moment.
+  system shutdown signals the host and the sessions together. `pm lead` replaces its session on a refresh and
+  has none for a moment, so its tab is kept, also across a quit, while that launcher still runs, for at most
+  30 s: a tab detached from tmux leaves it running elsewhere.
+- **Following sessions can never take the host down.** An unhandled rejection exits the host (`crashLog.ts`), so
+  each check, tab start and relaunch catches and logs its own failure. A relaunch that fails types nothing and
+  keeps its record for the next run; in particular an unreadable transcript is not "no plan mode".
 - **A killed session is not a closed one.** A clean exit turns focus reporting (`?1004`) off; a SIGKILL or an
   out-of-memory kill cannot. A session that vanished with it still on, both when first missed and 1 s later, is
   kept for the next host run. The mode is in the output stream, so there is no race with the process table; the
@@ -314,8 +319,8 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
 - `claudeSessions.test.ts` — session-file parsing and its rejects, matching through the process tree (nearest
   wins, nested and unrelated sessions ignored, tmux clients), a failed snapshot answering nothing, and the last
   permission mode found far from a transcript's end.
-- `claudeTabs.test.ts` — on an injected clock: follow, forget after 1 s (`pm lead` after 30 s), killed versus
-  closed, settling, no change after it, one attempt per run, the one-at-a-time queue and its 20 s cap, one tab per
+- `claudeTabs.test.ts` — on an injected clock: follow, forget after 1 s, a `pm lead` refresh, killed versus
+  closed, settling, no change after it, failures contained, one attempt per run, the one-at-a-time queue and its 20 s cap, one tab per
   session.
 - `claudeRelaunch.test.ts` — each command form, quoting, hostile ids and names, and every reason not to start.
 - `claudeTabs.integration.test.ts` — a fake `claude` in real shells: the tab takes the name, the session returns

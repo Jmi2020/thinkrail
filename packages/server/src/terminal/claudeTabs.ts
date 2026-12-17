@@ -13,6 +13,8 @@ export interface ClaudeTabHost {
 		current: ReadonlyMap<string, string>,
 	): Promise<ClaudeProbe | null>;
 	plan(tab: PersistedClaudeTab): Promise<ClaudeRelaunch>;
+	isRunning(pid: number): boolean;
+	failed(error: unknown): void;
 	watch(onSessionsChanged: () => void): () => void;
 	now(): number;
 	sleep(ms: number): Promise<void>;
@@ -42,8 +44,11 @@ type Entry =
 			phase: "live";
 			tab: PersistedClaudeTab;
 			pid: number;
+			launcher: number | undefined;
 			missing: { since: number; killed: boolean } | null;
 	  };
+
+type LiveEntry = Extract<Entry, { phase: "live" }>;
 
 const OBSERVE_MS = 2_000;
 const CLOSED_AFTER_MS = 1_000;
@@ -76,10 +81,15 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 		unwatch = () => {};
 	};
 
-	const stillThere = (index: string, entry: Extract<Entry, { phase: "live" }>): boolean => {
+	const isWithinGrace = ({ launcher, missing }: LiveEntry): boolean => {
+		const refreshing = launcher !== undefined && host.isRunning(launcher);
+		const grace = refreshing ? PM_REFRESH_MS : CLOSED_AFTER_MS;
+		return missing === null || host.now() - missing.since < grace;
+	};
+
+	const stillThere = (index: string, entry: LiveEntry): boolean => {
 		const { missing } = entry;
-		const closedAfter = entry.tab.pmLead ? PM_REFRESH_MS : CLOSED_AFTER_MS;
-		if (!missing || host.now() - missing.since < closedAfter) return true;
+		if (!missing || isWithinGrace(entry)) return true;
 		if (!missing.killed || !host.focusReportingOn(index)) return false;
 		entries.set(index, { phase: "killed", tab: entry.tab });
 		return true;
@@ -97,11 +107,11 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 		const renamed: string[] = [];
 		let changed = false;
 		const live = new Set<string>();
-		for (const [index, { pid, tab }] of probe.matched) {
+		for (const [index, { pid, tab, launcher }] of probe.matched) {
 			if (open.get(index) !== shells.get(index)) continue;
 			live.add(tab.sessionId);
 			const before = entries.get(index)?.tab;
-			entries.set(index, { phase: "live", tab, pid, missing: null });
+			entries.set(index, { phase: "live", tab, pid, launcher, missing: null });
 			if (!Bun.deepEquals(before, tab)) changed = true;
 			if (before?.name !== tab.name) renamed.push(index);
 		}
@@ -135,7 +145,11 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 		const rounds = async (): Promise<void> => {
 			do {
 				observeAgain = false;
-				await observeOnce();
+				try {
+					await observeOnce();
+				} catch (error) {
+					host.failed(error);
+				}
 			} while (observeAgain);
 		};
 		observing = rounds().finally(() => {
@@ -159,7 +173,8 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 			if (!isReturning(index)) continue;
 			try {
 				host.open(index);
-			} catch {
+			} catch (error) {
+				host.failed(error);
 				continue;
 			}
 			const deadline = host.now() + NEXT_TAB_AFTER_MS;
@@ -171,7 +186,9 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 
 	return {
 		restore(index, tab) {
-			for (const entry of entries.values()) if (entry.tab.sessionId === tab.sessionId) return;
+			for (const { tab: other } of entries.values()) {
+				if (other.sessionId === tab.sessionId || (other.pmLead && tab.pmLead)) return;
+			}
 			entries.set(index, { phase: "returning", tab, attempted: false });
 		},
 		start() {
@@ -191,7 +208,7 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 					entry.phase === "live" &&
 					entry.missing !== null &&
 					!entry.missing.killed &&
-					host.now() - entry.missing.since >= CLOSED_AFTER_MS,
+					!isWithinGrace(entry),
 			);
 			drop(closed.map(([index]) => index));
 		},
@@ -204,10 +221,14 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 			const entry = entries.get(index);
 			if (settled || entry?.phase !== "returning" || entry.attempted) return;
 			entry.attempted = true;
-			const [plan] = await Promise.all([host.plan(entry.tab), shell.ready]);
-			if (settled || entries.get(index) !== entry) return;
-			if (plan.kind === "skip") drop([index]);
-			else shell.type(plan.command);
+			try {
+				const [plan] = await Promise.all([host.plan(entry.tab), shell.ready]);
+				if (settled || entries.get(index) !== entry) return;
+				if (plan.kind === "skip") drop([index]);
+				else shell.type(plan.command);
+			} catch (error) {
+				host.failed(error);
+			}
 		},
 		name: (index) => entries.get(index)?.tab.name,
 		forget: (...indexes) => drop(indexes),

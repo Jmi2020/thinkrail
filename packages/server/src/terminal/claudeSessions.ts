@@ -21,8 +21,15 @@ export interface TmuxClient {
 	session: string;
 }
 
+export interface MatchedClaudeTab {
+	pid: number;
+	tab: PersistedClaudeTab;
+	/** The `pm lead` process that runs, and on a refresh replaces, this session. */
+	launcher?: number;
+}
+
 export interface ClaudeProbe {
-	matched: ReadonlyMap<string, { pid: number; tab: PersistedClaudeTab }>;
+	matched: ReadonlyMap<string, MatchedClaudeTab>;
 	running(pid: number): boolean;
 }
 
@@ -68,9 +75,14 @@ function displayName(value: unknown): string | undefined {
 	return name.slice(0, MAX_NAME_LENGTH).trim() || undefined;
 }
 
+/** Such a name is typed into a shell, where a control character would act on the line instead of naming anything. */
+export function isTmuxSessionName(value: unknown): value is string {
+	return typeof value === "string" && value !== "" && value.search(CONTROL_RE) === -1;
+}
+
 function tmuxSessionName(value: unknown): string | undefined {
 	const name = typeof value === "string" ? TMUX_LOCATION_RE.exec(value)?.[1] : undefined;
-	return name === undefined || name.search(CONTROL_RE) !== -1 ? undefined : name;
+	return isTmuxSessionName(name) ? name : undefined;
 }
 
 export function parseClaudeSession(pid: number, raw: unknown): ClaudeSession | null {
@@ -212,6 +224,9 @@ export async function probeClaudeTabs(
 	deps: ClaudeProbeDeps,
 ): Promise<ClaudeProbe | null> {
 	const sessions = await deps.sessions();
+	if (sessions.length === 0 && current.size === 0) {
+		return { matched: new Map(), running: () => false };
+	}
 	const parents = await deps.parents();
 	if (!parents) return null;
 	const tmuxClients = sessions.some((session) => session.tmuxSession !== undefined)
@@ -221,8 +236,11 @@ export async function probeClaudeTabs(
 		[...matchClaudeSessions({ shells, sessions, parents, tmuxClients, current })].map(
 			async ([index, { pid, startedAt: _, ...tab }]) => {
 				const parent = parents.get(pid);
-				const pmLead = parent !== undefined && isPmLead(await deps.command(parent));
-				return [index, { pid, tab: pmLead ? { ...tab, pmLead } : tab }] as const;
+				const found: MatchedClaudeTab =
+					parent !== undefined && isPmLead(await deps.command(parent))
+						? { pid, tab: { ...tab, pmLead: true }, launcher: parent }
+						: { pid, tab };
+				return [index, found] as const;
 			},
 		),
 	);
@@ -322,8 +340,7 @@ function permissionModeOf(line: string): string | null {
 }
 
 export async function lastPermissionMode(transcript: string): Promise<string | null> {
-	const file = await open(transcript, "r").catch(() => null);
-	if (!file) return null;
+	const file = await open(transcript, "r");
 	try {
 		const { size } = await file.stat();
 		for (let length = MODE_READ_BYTES; ; length *= 4) {

@@ -18,7 +18,7 @@ function harness(overrides: Partial<ClaudeTabHost> = {}) {
 			["a", 10],
 			["b", 20],
 		]),
-		seen: new Map<string, { pid: number; tab: PersistedClaudeTab }>(),
+		seen: new Map<string, { pid: number; tab: PersistedClaudeTab; launcher?: number }>(),
 		running: new Set<number>(),
 		focusOn: new Set<string>(),
 		probeFails: false,
@@ -27,6 +27,7 @@ function harness(overrides: Partial<ClaudeTabHost> = {}) {
 		renamed: [] as string[],
 		opened: [] as string[],
 		typed: [] as string[],
+		failures: [] as unknown[],
 	};
 	const host: ClaudeTabHost = {
 		shells: () => new Map(state.shells),
@@ -46,6 +47,10 @@ function harness(overrides: Partial<ClaudeTabHost> = {}) {
 				? null
 				: { matched: new Map(state.seen), running: (pid) => state.running.has(pid) },
 		plan: async (): Promise<ClaudeRelaunch> => ({ kind: "type", command: "go" }),
+		isRunning: (pid) => state.running.has(pid),
+		failed: (error) => {
+			state.failures.push(error);
+		},
 		watch: () => () => {},
 		now: () => state.now,
 		sleep: async (ms) => {
@@ -142,22 +147,52 @@ describe("closed by the user", () => {
 		expect(state.saved).toEqual({ a: tab() });
 	});
 
-	test("PM has no Claude for a moment while `pm lead` refreshes it, and keeps its tab", async () => {
-		const { state, run, end, observeAt } = harness();
+	describe("PM, which `pm lead` replaces on a refresh", () => {
 		const pm = tab({ name: "pm", pmLead: true, tmuxSession: "0" });
-		run("a", 50, pm);
-		await observeAt(0);
-		end("a", "clean");
-		await observeAt(2_000);
-		await observeAt(20_000);
-		expect(state.saved).toEqual({ a: pm });
-		run("a", 60, { ...pm, sessionId: ID_B });
-		await observeAt(22_000);
-		expect(state.saved.a?.sessionId).toBe(ID_B);
-		end("a", "clean");
-		await observeAt(24_000);
-		await observeAt(54_000);
-		expect(state.saved).toEqual({});
+		const LAUNCHER = 40;
+		async function refreshing() {
+			const all = harness();
+			all.state.seen.set("a", { pid: 50, tab: pm, launcher: LAUNCHER });
+			all.state.running.add(50).add(LAUNCHER);
+			await all.observeAt(0);
+			all.end("a", "clean");
+			await all.observeAt(2_000);
+			return all;
+		}
+
+		test("keeps its tab while `pm lead` still runs", async () => {
+			const { state, observeAt } = await refreshing();
+			await observeAt(20_000);
+			expect(state.saved).toEqual({ a: pm });
+			state.seen.set("a", { pid: 60, tab: { ...pm, sessionId: ID_B }, launcher: LAUNCHER });
+			await observeAt(22_000);
+			expect(state.saved.a?.sessionId).toBe(ID_B);
+		});
+
+		test("keeps its tab when ThinkRail quits in the middle of one", async () => {
+			const { state, tracker } = await refreshing();
+			state.now = 12_000;
+			tracker.settle();
+			expect(state.saved).toEqual({ a: pm });
+		});
+
+		test("is closed like any session once `pm lead` ended too, also right before a quit", async () => {
+			const observed = await refreshing();
+			observed.state.running.delete(LAUNCHER);
+			await observed.observeAt(3_000);
+			expect(observed.state.saved).toEqual({});
+			const quit = await refreshing();
+			quit.state.running.delete(LAUNCHER);
+			quit.state.now = 3_000;
+			quit.tracker.settle();
+			expect(quit.state.saved).toEqual({});
+		});
+
+		test("is let go when the tab left it running elsewhere, such as a detached tmux", async () => {
+			const { state, observeAt } = await refreshing();
+			await observeAt(32_000);
+			expect(state.saved).toEqual({});
+		});
 	});
 
 	test("exit, then quitting ThinkRail: closed, unless both happen within a second", async () => {
@@ -345,6 +380,38 @@ describe("returning", () => {
 		expect([a?.[0], b?.[0], c?.[0]]).toEqual(["a", "b", "c"]);
 		expect((b?.[1] ?? 0) - (a?.[1] ?? 0)).toBeLessThan(10_000);
 		expect((c?.[1] ?? 0) - (b?.[1] ?? 0)).toBeGreaterThanOrEqual(20_000);
+	});
+
+	test("a failing check is reported, and neither it nor a failing relaunch stops the tracking", async () => {
+		let fail = true;
+		const { state, tracker, run } = harness({
+			probe: async () => {
+				if (fail) throw new Error("ps went away");
+				return { matched: new Map(state.seen), running: (pid) => state.running.has(pid) };
+			},
+			plan: async () => {
+				throw new Error("EIO");
+			},
+		});
+		tracker.restore("b", tab({ sessionId: ID_B, name: "Beta" }));
+		tracker.start();
+		await tracker.observe();
+		await tracker.relaunch("b", shell(state.typed));
+		expect(state.failures.length).toBeGreaterThanOrEqual(2);
+		expect(state.typed).toEqual([]);
+		expect(tracker.name("b")).toBe("Beta");
+		fail = false;
+		run("a", 50, tab());
+		for (let turn = 0; turn < 500 && !tracker.name("a"); turn += 1) await Bun.sleep(0);
+		tracker.settle();
+		expect(tracker.name("a")).toBe("Alpha");
+	});
+
+	test("only one tab brings PM back", () => {
+		const { tracker } = harness();
+		tracker.restore("a", tab({ pmLead: true }));
+		tracker.restore("b", tab({ sessionId: ID_B, pmLead: true }));
+		expect(tracker.name("b")).toBeUndefined();
 	});
 
 	test("a tab that cannot open does not hold up the rest", async () => {

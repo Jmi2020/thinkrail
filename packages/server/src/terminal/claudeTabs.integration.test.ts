@@ -282,13 +282,19 @@ describe.skipIf(process.platform === "win32")("Claude sessions in tabs", () => {
 		TEST_TIMEOUT_MS,
 	);
 
-	test("a damaged record is ignored", () => {
+	test("a damaged or tampered record is ignored", () => {
 		saveTerminalSessions({ [WS]: [{ tabKey: "tab-a", title: "Terminal 1" }] });
-		saveClaudeTabs({
-			[WS]: { "tab-a": { sessionId: "$(touch x)", cwd: "/", status: "idle", name: "Alpha" } },
-		});
-		resetTerminalState();
-		reviveTerminalSessions();
-		expect(listTerminals(WS)).toEqual([{ tabKey: "tab-a", title: "Terminal 1" }]);
+		const good = { sessionId: ID, cwd: "/", status: "idle", name: "Alpha" };
+		for (const [bad, kept] of [
+			[{}, true],
+			[{ sessionId: "$(touch x)" }, false],
+			[{ cwd: "relative" }, false],
+			[{ tmuxSession: "0\u0003touch x\r" }, false],
+		] as const) {
+			saveClaudeTabs({ [WS]: { "tab-a": { ...good, ...bad } } });
+			resetTerminalState();
+			reviveTerminalSessions();
+			expect(listTerminals(WS)[0]?.sessionName).toBe(kept ? "Alpha" : undefined);
+		}
 	});
 });

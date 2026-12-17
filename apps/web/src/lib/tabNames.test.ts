@@ -11,6 +11,7 @@ import {
 	fallbackChatTitle,
 	planDocumentName,
 	terminalName,
+	terminalTabTitle,
 } from "./tabNames";
 
 afterEach(() => applyLocale("en", {}));
@@ -89,4 +90,12 @@ test("an unnamed chat shows its first prompt's head, cut at a word boundary; a r
 		tooltip: "x".repeat(60),
 	});
 	expect(chatLabel(t, null, undefined)).toEqual({ text: "Chat", source: "default" });
+});
+
+test("a terminal tab shows its session's name, and its own title without one", () => {
+	expect(terminalTabTitle({ title: "Terminal 2", sessionName: "Fix the login test" })).toBe(
+		"Fix the login test",
+	);
+	expect(terminalTabTitle({ title: "Terminal 2" })).toBe("Terminal 2");
+	expect(terminalTabTitle({ title: "Terminal 2", sessionName: "" })).toBe("Terminal 2");
 });

@@ -70,7 +70,7 @@ export function terminalName(t: Translator, title: string): string {
 
 /** What a terminal tab shows: the Claude Code session it runs, else its own title. */
 export function terminalTabTitle(tab: { title: string; sessionName?: string }): string {
-	return tab.sessionName ?? tab.title;
+	return tab.sessionName || tab.title;
 }
 
 export function resourceTabName(

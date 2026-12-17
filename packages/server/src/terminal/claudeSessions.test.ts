@@ -253,6 +253,21 @@ describe("probeClaudeTabs", () => {
 		expect(probe?.running(51)).toBe(false);
 	});
 
+	test("costs no process snapshot when no session runs and none is followed", async () => {
+		let snapshots = 0;
+		const quiet = deps({
+			sessions: async () => [],
+			parents: async () => {
+				snapshots += 1;
+				return new Map([[10, 1]]);
+			},
+		});
+		expect((await probeClaudeTabs(shells, new Map(), quiet))?.matched.size).toBe(0);
+		expect(snapshots).toBe(0);
+		await probeClaudeTabs(shells, new Map([["tab-a", ID_A]]), quiet);
+		expect(snapshots).toBe(1);
+	});
+
 	test("a failed process snapshot answers nothing at all", async () => {
 		expect(
 			await probeClaudeTabs(shells, new Map(), deps({ parents: async () => null })),
@@ -271,6 +286,7 @@ describe("probeClaudeTabs", () => {
 			deps({ command: async () => "/Users/me/.local/bin/pm lead", tmuxClients }),
 		);
 		expect(lead?.matched.get("tab-a")?.tab.pmLead).toBe(true);
+		expect(lead?.matched.get("tab-a")?.launcher).toBe(10);
 		expect(asked).toBe(0);
 		const other = await probeClaudeTabs(
 			shells,
@@ -304,6 +320,10 @@ describe("transcripts", () => {
 		expect(await lastPermissionMode(path)).toBe("plan");
 	});
 
+	test("an unreadable transcript is an error, never read as 'no plan mode'", async () => {
+		await expect(lastPermissionMode(join(dir, "missing"))).rejects.toThrow();
+	});
+
 	test("a mode quoted inside a message is not the session's mode", async () => {
 		const path = join(dir, "t.jsonl");
 		writeFileSync(
@@ -311,6 +331,7 @@ describe("transcripts", () => {
 			`${line("bypassPermissions")}${JSON.stringify({ type: "user", text: line("plan") })}\n`,
 		);
 		expect(await lastPermissionMode(path)).toBe("bypassPermissions");
-		expect(await lastPermissionMode(join(dir, "missing"))).toBeNull();
+		writeFileSync(path, "{}\n");
+		expect(await lastPermissionMode(path)).toBeNull();
 	});
 });

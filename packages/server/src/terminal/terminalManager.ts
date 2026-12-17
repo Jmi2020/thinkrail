@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import type {
 	TerminalDataPush,
 	TerminalDetachedPush,
@@ -24,6 +25,8 @@ import { planClaudeRelaunch, systemClaudeRelaunch } from "./claudeRelaunch";
 import {
 	claudeConfigDir,
 	isClaudeSessionId,
+	isProcessRunning,
+	isTmuxSessionName,
 	probeClaudeTabs,
 	systemClaudeProbe,
 	watchClaudeSessions,
@@ -115,6 +118,7 @@ function entryForTab(index: string): TerminalEntry | undefined {
 	return id === undefined ? undefined : terminals.get(id);
 }
 
+let lastClaudeFailure = "";
 const claudeProbe = systemClaudeProbe();
 const claudeRelaunch = systemClaudeRelaunch();
 
@@ -155,6 +159,12 @@ const claudeTabs = createClaudeTabTracker({
 		const plan = await planClaudeRelaunch(tab, claudeRelaunch);
 		if (plan.kind === "skip") log.info(`not reopening a Claude session: ${plan.reason}`);
 		return plan;
+	},
+	isRunning: isProcessRunning,
+	failed: (error) => {
+		if (String(error) === lastClaudeFailure) return;
+		lastClaudeFailure = String(error);
+		log.warn("following Claude sessions in tabs failed", error);
 	},
 	watch: (onChange) => watchClaudeSessions(claudeConfigDir(), onChange),
 	now: Date.now,
@@ -593,9 +603,10 @@ function isRememberedClaudeTab(tab: PersistedClaudeTab | undefined): tab is Pers
 	return (
 		isClaudeSessionId(tab?.sessionId) &&
 		typeof tab?.cwd === "string" &&
+		isAbsolute(tab.cwd) &&
 		typeof tab.status === "string" &&
 		(tab.name === undefined || typeof tab.name === "string") &&
-		(tab.tmuxSession === undefined || typeof tab.tmuxSession === "string")
+		(tab.tmuxSession === undefined || isTmuxSessionName(tab.tmuxSession))
 	);
 }
 
