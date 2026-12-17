@@ -173,9 +173,9 @@ import {
 	persistTerminalSessions,
 	resumeClientTerminals,
 	reviveTerminalSessions,
-	settleClaudeTabs,
 	setTerminalPublisher,
 	setTerminalTabsPublisher,
+	settleClaudeTabs,
 	startClaudeTabs,
 } from "../terminal";
 import { watchUserThemes } from "../themes";

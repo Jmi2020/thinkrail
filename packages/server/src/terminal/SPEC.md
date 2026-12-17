@@ -203,12 +203,13 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   often and that file carries every recording. A failed probe changes nothing.
 - **Only the host can tell "closed by the user" from "closed with the host".** Claude Code exits the same way
   on `/exit`, Ctrl-C, SIGTERM and a hang-up, so the judgement is about timing. A session is forgotten when its
-  tab closes, or when it ended while the host kept running for 5 s. `settleClaudeTabs` runs first in both
-  shutdown paths: it stops the watch, so the host's own teardown is never read as the user's, and forgets a
-  session that ended at least 1 s earlier, so `/exit` followed by quitting counts as closed. An exit inside
-  that last second is kept: a system shutdown signals the host and the sessions together.
+  tab closes, or when it ended and the host was still running 1 s later. `settleClaudeTabs` runs first in both
+  shutdown paths: it stops the watch, so the host's own teardown is never read as the user's, and applies the
+  same second, so `/exit` followed by quitting counts as closed. An exit inside that last second is kept: a
+  system shutdown signals the host and the sessions together. `pm lead` gets 30 s while the host runs, because
+  it replaces its session on a refresh and has none for a moment.
 - **A killed session is not a closed one.** A clean exit turns focus reporting (`?1004`) off; a SIGKILL or an
-  out-of-memory kill cannot. A session that vanished with it still on, both when first missed and 5 s later, is
+  out-of-memory kill cannot. A session that vanished with it still on, both when first missed and 1 s later, is
   kept for the next host run. The mode is in the output stream, so there is no race with the process table; the
   leftover session file is no signal, because other Claude Code processes sweep it within a second. Ambiguous
   evidence reads as closed: wrongly reviving a session the user ended is the worse mistake.
@@ -221,7 +222,9 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   is typed once the line editor is up (bracketed paste on, or 5 s), never type-ahead, which a startup file can
   swallow and macOS caps at 1024 bytes. The id must be a UUID and everything else is single-quoted.
   - `--dangerously-skip-permissions` is always passed: Claude Code never restores that mode itself, and it holds
-    messages between sessions of different modes.
+    messages between sessions of different modes. This is the owner's choice and it is deliberately not a
+    restore: a session that ran in a stricter mode (`default`, `acceptEdits`, none recorded) also returns with
+    permissions skipped. Plan mode is the one exception, next.
   - A session whose transcript last recorded plan mode returns with `--permission-mode plan
     --allow-dangerously-skip-permissions` instead; the plain flag would drop the plan gate.
   - A session that was not idle also gets a message telling it what happened and to check before repeating
@@ -311,8 +314,8 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
 - `claudeSessions.test.ts` — session-file parsing and its rejects, matching through the process tree (nearest
   wins, nested and unrelated sessions ignored, tmux clients), a failed snapshot answering nothing, and the last
   permission mode found far from a transcript's end.
-- `claudeTabs.test.ts` — on an injected clock: follow, forget after 5 s, killed versus closed, settle's 1 s
-  rule, no change after settling, one attempt per run, the one-at-a-time queue and its 20 s cap, one tab per
+- `claudeTabs.test.ts` — on an injected clock: follow, forget after 1 s (`pm lead` after 30 s), killed versus
+  closed, settling, no change after it, one attempt per run, the one-at-a-time queue and its 20 s cap, one tab per
   session.
 - `claudeRelaunch.test.ts` — each command form, quoting, hostile ids and names, and every reason not to start.
 - `claudeTabs.integration.test.ts` — a fake `claude` in real shells: the tab takes the name, the session returns

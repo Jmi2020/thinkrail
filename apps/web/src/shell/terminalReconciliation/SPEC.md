@@ -13,7 +13,7 @@ Reconcile the host-authoritative terminal catalog with one frontend surface's wo
 
 ## Boundary
 
-- **Owns:** authoritative-catalog advancement tracking; pruning local references only after catalog readiness; title refresh; and passive local seeding of the deterministic initial terminal when absent from this surface's workspace view.
+- **Owns:** authoritative-catalog advancement tracking; pruning local references only after catalog readiness; name refresh (`refreshTerminalNames`: the running Claude Code session's name, else the tab's title); and passive local seeding of the deterministic initial terminal when absent from this surface's workspace view.
 - **Public surface (`index.ts`):** the mounted terminal catalog/local-placement reconciliation hook and terminal placement-id helper used by intent processing.
 - **External deps:** contracts terminal types; store terminal catalog and local workspace-view state; the panel-owned catalog hydration hook; React.
 - **Forbidden:** creating/attaching/closing PTYs; terminal stream ownership; selecting a passively recovered terminal; changing frame topology/geometry to accommodate catalog state; direct WS calls; panel rendering; server/shared/pi imports; current-layout transport; or treating a local reference as terminal existence proof.

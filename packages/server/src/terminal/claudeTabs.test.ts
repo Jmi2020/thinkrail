@@ -116,15 +116,15 @@ describe("following a session", () => {
 });
 
 describe("closed by the user", () => {
-	test("an exited session is forgotten after five seconds, not before", async () => {
+	test("an exited session is forgotten a second later, not before", async () => {
 		const { state, tracker, run, end, observeAt } = harness();
 		run("a", 50, tab());
 		await observeAt(0);
 		end("a", "clean");
 		await observeAt(2_000);
-		await observeAt(6_000);
+		await observeAt(2_900);
 		expect(state.saved).toEqual({ a: tab() });
-		await observeAt(7_000);
+		await observeAt(3_000);
 		expect(state.saved).toEqual({});
 		expect(tracker.name("a")).toBeUndefined();
 		expect(state.renamed).toEqual(["a", "a"]);
@@ -137,15 +137,33 @@ describe("closed by the user", () => {
 		end("a", "clean");
 		await observeAt(2_000);
 		run("a", 51, tab());
-		await observeAt(4_000);
+		await observeAt(2_500);
 		await observeAt(20_000);
 		expect(state.saved).toEqual({ a: tab() });
+	});
+
+	test("PM has no Claude for a moment while `pm lead` refreshes it, and keeps its tab", async () => {
+		const { state, run, end, observeAt } = harness();
+		const pm = tab({ name: "pm", pmLead: true, tmuxSession: "0" });
+		run("a", 50, pm);
+		await observeAt(0);
+		end("a", "clean");
+		await observeAt(2_000);
+		await observeAt(20_000);
+		expect(state.saved).toEqual({ a: pm });
+		run("a", 60, { ...pm, sessionId: ID_B });
+		await observeAt(22_000);
+		expect(state.saved.a?.sessionId).toBe(ID_B);
+		end("a", "clean");
+		await observeAt(24_000);
+		await observeAt(54_000);
+		expect(state.saved).toEqual({});
 	});
 
 	test("exit, then quitting ThinkRail: closed, unless both happen within a second", async () => {
 		for (const [quitAt, kept] of [
 			[3_000, false],
-			[2_500, true],
+			[2_900, true],
 		] as const) {
 			const { state, tracker, run, end, observeAt } = harness();
 			run("a", 50, tab());

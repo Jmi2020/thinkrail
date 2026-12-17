@@ -251,8 +251,7 @@ describe.skipIf(process.platform === "win32")("Claude sessions in tabs", () => {
 			writeTranscript(ID);
 			const exited = await runClaude("tab-a");
 			writeTerminal(exited, "/exit\r", "client-1");
-			await until("the session to end", () => sessionPids().length === 0);
-			await Bun.sleep(1_500);
+			await until("the session to be forgotten", () => Object.keys(loadClaudeTabs()).length === 0);
 			stopHost();
 			expect(loadClaudeTabs()).toEqual({});
 
@@ -276,7 +275,7 @@ describe.skipIf(process.platform === "win32")("Claude sessions in tabs", () => {
 			const [pid] = sessionPids();
 			if (pid === undefined) throw new Error("no session");
 			process.kill(pid, "SIGKILL");
-			await Bun.sleep(9_000);
+			await Bun.sleep(5_000);
 			expect(loadClaudeTabs()[WS]?.["tab-a"]?.sessionId).toBe(ID);
 			expect(launches()).toHaveLength(1);
 		},

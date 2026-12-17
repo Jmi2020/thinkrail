@@ -50,7 +50,11 @@ import { useFileManagerReveal } from "../panels/RevealMenuItems";
 import { ReviewPanel, selectActiveReviewedPath } from "../panels/ReviewPanel";
 import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/reviewModel";
 import { SpecsPanel } from "../panels/SpecsPanel";
-import { TerminalWorkbenchBody, useTerminalClose } from "../panels/TerminalWorkbench";
+import {
+	closeUnlistedTerminal,
+	TerminalWorkbenchBody,
+	useTerminalClose,
+} from "../panels/TerminalWorkbench";
 import { useWorkspaceArtifacts } from "../panels/useWorkspaceArtifacts";
 import { useWorkspaceReview } from "../panels/useWorkspaceReview";
 import { useWorkspaceSpecs } from "../panels/useWorkspaceSpecs";
@@ -612,7 +616,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	useTerminalReservation(workspaceId);
 	useLayoutIntentProcessing(workspaceId, commit, changeAttention, setFocusRequest);
 	useWorkspaceChatCatalogReconciliation(workspaceId, commit);
-	const { terminals } = useTerminalPlacementReconciliation(workspaceId, commit);
+	const { terminals, catalogReady } = useTerminalPlacementReconciliation(workspaceId, commit);
 	useChatLocationReconciliation(workspaceId, changeAttention);
 	useComposerFocusExpiry(workspaceId);
 
@@ -1168,7 +1172,13 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						};
 						const terminal = terminalByKey.get(tab.tabKey);
 						if (terminal) terminalClose.requestClose(terminal, close);
-						else close();
+						else if (catalogReady) close();
+						else {
+							void closeUnlistedTerminal(workspaceId, tab.tabKey, {
+								listed: (listed) => terminalClose.requestClose(listed, close),
+								gone: close,
+							});
+						}
 						return;
 					}
 					const prepared = prepare();

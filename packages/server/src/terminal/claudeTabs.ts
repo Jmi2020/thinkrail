@@ -46,8 +46,8 @@ type Entry =
 	  };
 
 const OBSERVE_MS = 2_000;
-const CLOSED_AFTER_MS = 5_000;
-const CLOSED_BEFORE_SETTLE_MS = 1_000;
+const CLOSED_AFTER_MS = 1_000;
+const PM_REFRESH_MS = 30_000;
 const NEXT_TAB_AFTER_MS = 20_000;
 const NEXT_TAB_POLL_MS = 250;
 
@@ -78,7 +78,8 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 
 	const stillThere = (index: string, entry: Extract<Entry, { phase: "live" }>): boolean => {
 		const { missing } = entry;
-		if (!missing || host.now() - missing.since < CLOSED_AFTER_MS) return true;
+		const closedAfter = entry.tab.pmLead ? PM_REFRESH_MS : CLOSED_AFTER_MS;
+		if (!missing || host.now() - missing.since < closedAfter) return true;
 		if (!missing.killed || !host.focusReportingOn(index)) return false;
 		entries.set(index, { phase: "killed", tab: entry.tab });
 		return true;
@@ -146,7 +147,8 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 	const keepObserving = async (current: number): Promise<void> => {
 		while (run === current) {
 			await observe();
-			await host.sleep(OBSERVE_MS);
+			const unsure = [...entries.values()].some((e) => e.phase === "live" && e.missing);
+			await host.sleep(unsure ? CLOSED_AFTER_MS : OBSERVE_MS);
 		}
 	};
 
@@ -189,7 +191,7 @@ export function createClaudeTabTracker(host: ClaudeTabHost): ClaudeTabTracker {
 					entry.phase === "live" &&
 					entry.missing !== null &&
 					!entry.missing.killed &&
-					host.now() - entry.missing.since >= CLOSED_BEFORE_SETTLE_MS,
+					host.now() - entry.missing.since >= CLOSED_AFTER_MS,
 			);
 			drop(closed.map(([index]) => index));
 		},

@@ -1,6 +1,6 @@
 import { INITIAL_TERMINAL_TAB_KEY } from "@thinkrail/contracts";
 import { useEffect, useRef } from "react";
-import type { LayoutAttention } from "../../lib";
+import { type LayoutAttention, terminalTabTitle } from "../../lib";
 import { useTerminalCatalog } from "../../panels/TerminalWorkbench";
 import { type TerminalTab, useAppStore } from "../../store";
 import {
@@ -55,6 +55,29 @@ export function placeRecoveredTerminal(
 	return isLayoutUnavailable(placed) ? { document } : { document: placed.document };
 }
 
+export function refreshTerminalNames(
+	document: WorkspaceLayoutDocument,
+	terminals: readonly TerminalTab[],
+): WorkspaceLayoutDocument {
+	const placedTabs = collectAllGroups(document)
+		.flatMap((group) => group.tabs)
+		.filter((tab) => tab.kind === "terminal");
+	let next = document;
+	for (const terminal of terminals) {
+		const name = terminalTabTitle(terminal);
+		const placed = placedTabs.find((tab) => tab.tabKey === terminal.tabKey);
+		if (!placed || placed.name === name) continue;
+		const refreshed = openCenterTab(
+			next,
+			{ ...placed, name },
+			primaryCenterGroupId(next),
+			"preview",
+		);
+		if (!isLayoutUnavailable(refreshed)) next = refreshed.document;
+	}
+	return next;
+}
+
 export function useTerminalPlacementReconciliation(
 	workspaceId: string,
 	commit: (document: WorkspaceLayoutDocument) => void,
@@ -99,17 +122,7 @@ export function useTerminalPlacementReconciliation(
 		const placedTabs = collectAllGroups(next)
 			.flatMap((group) => group.tabs)
 			.filter((tab) => tab.kind === "terminal");
-		for (const terminal of terminals) {
-			const placed = placedTabs.find((tab) => tab.tabKey === terminal.tabKey);
-			if (!placed || placed.name === terminal.title) continue;
-			const refreshed = openCenterTab(
-				next,
-				{ ...placed, name: terminal.title },
-				primaryCenterGroupId(next),
-				"preview",
-			);
-			if (!isLayoutUnavailable(refreshed)) next = refreshed.document;
-		}
+		next = refreshTerminalNames(next, terminals);
 		const placed = new Set(placedTabs.map((tab) => tab.tabKey));
 		const missing = terminals.filter(
 			(tab) =>
@@ -121,7 +134,7 @@ export function useTerminalPlacementReconciliation(
 			const tab = withAvailablePlacementId(next, {
 				kind: "terminal" as const,
 				id: terminalLayoutId(terminal.tabKey),
-				name: terminal.title,
+				name: terminalTabTitle(terminal),
 				tabKey: terminal.tabKey,
 			});
 			next = placeRecoveredTerminal(next, attention, tab).document;

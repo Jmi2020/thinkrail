@@ -582,6 +582,7 @@ export interface TerminalTab {
 	tabKey: string;
 	workspaceId: string;
 	title: string;
+	sessionName?: string;
 	initialCommand?: string;
 	reservationPending?: true;
 }
@@ -4211,6 +4212,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 						tabKey: tab.tabKey,
 						workspaceId,
 						title: tab.title,
+						...(tab.sessionName === undefined ? {} : { sessionName: tab.sessionName }),
 						...(existing?.initialCommand ? { initialCommand: existing.initialCommand } : {}),
 					};
 				}),

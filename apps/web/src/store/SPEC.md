@@ -304,7 +304,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   local placement intent; captured group destination preserves contextual creation, while an uncaptured request
   resolves to bottom. Default-terminal reservation is a host-owned workspace-creation handshake and surfaces
   receive the resulting catalog entry. Confirmed close removes domain membership and every local reference;
-  rejection preserves placement. There is no workspace-global `activeTerminal`: workspace attention decides
+  rejection preserves placement. A tab's `sessionName` (the Claude Code session it runs) mirrors the host beside
+  `title`, which keeps numbering new terminals. There is no workspace-global `activeTerminal`: workspace attention decides
   which bodies mount, while host exclusive attach/takeover decides which client controls a PTY. The
   **per-session chat state** — `sessions: Record<sessionId, SessionRuntime>`, where a `SessionRuntime` holds
   one chat's `turns` (pi-canonical) / `toolResults` / `toolResponses` (the interactive tools' late

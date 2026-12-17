@@ -68,6 +68,11 @@ export function terminalName(t: Translator, title: string): string {
 	return index === null ? title : t("store.terminal.defaultTitle", { index });
 }
 
+/** What a terminal tab shows: the Claude Code session it runs, else its own title. */
+export function terminalTabTitle(tab: { title: string; sessionName?: string }): string {
+	return tab.sessionName ?? tab.title;
+}
+
 export function resourceTabName(
 	t: Translator,
 	tab: { name: string; resource: "command" | "subagent" | "mcp"; resourceId: string },

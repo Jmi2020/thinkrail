@@ -150,7 +150,8 @@ not this module; the theme-aware highlighter remains app-local.
   the text is blank — shared by chat's thinking-heading extraction and history prompt rows), `isShellInert` (a value made only of characters that stay literal in POSIX, PowerShell,
   and cmd, so it may be interpolated into a command a human copies and runs), `parseSkillInvocation`, `matchesSkillInvocationCommand`,
   `relativeTime`, `compactAge`, the render-time default names `chatName` / `terminalName` (+ the
-  language-neutral `defaultTerminalTitle` / `defaultTerminalIndex`) / `changesTabName` / `diffTabName` /
+  language-neutral `defaultTerminalTitle` / `defaultTerminalIndex`, and `terminalTabTitle`: the running Claude
+  Code session's name, else the tab's title) / `changesTabName` / `diffTabName` /
   `turnTimeLabel` / `planDocumentName` / `resourceTabName` (stored tab names carry no translated text; these
   word them for the caller's translator — `resourceTabName` renders a resource tab's empty, never-persisted
   name as Command, Subagent or the MCP server's name), **`chatLabel(t, name, firstPrompt)`** → `{ text, source, tooltip? }` with its

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { LayoutAttention } from "../../lib";
 import type { LayoutTerminalTab, WorkspaceLayoutDocument } from "../layout";
 import { findTabLocation, toolTab } from "../layout";
-import { placeRecoveredTerminal } from "./terminalReconciliation";
+import { placeRecoveredTerminal, refreshTerminalNames } from "./terminalReconciliation";
 
 function document(): WorkspaceLayoutDocument {
 	return {
@@ -66,5 +66,26 @@ describe("recovered terminal placement", () => {
 			groupId: "center",
 		});
 		expect(result.document.bottom.groups).toHaveLength(0);
+	});
+});
+
+describe("terminal names", () => {
+	const nameOf = (placed: WorkspaceLayoutDocument) =>
+		placed.bottom.groups.flatMap((group) => group.tabs).find((tab) => tab.id === terminal.id)?.name;
+	const catalog = { tabKey: "recovered", workspaceId: "w", title: "Terminal 3" };
+
+	test("a tab shows the session it runs, then its own title again, without moving", () => {
+		const placed = placeRecoveredTerminal(document(), attention, terminal).document;
+		const named = refreshTerminalNames(placed, [{ ...catalog, sessionName: "Fix the login test" }]);
+		expect(nameOf(named)).toBe("Fix the login test");
+		expect(findTabLocation(named, terminal.id)).toEqual(findTabLocation(placed, terminal.id));
+		expect(named.bottom.visible).toBe(false);
+		expect(nameOf(refreshTerminalNames(named, [catalog]))).toBe("Terminal 3");
+	});
+
+	test("nothing to rename keeps the same document, so nothing is committed", () => {
+		const placed = placeRecoveredTerminal(document(), attention, terminal).document;
+		expect(refreshTerminalNames(placed, [{ ...catalog, title: "Recovered" }])).toBe(placed);
+		expect(refreshTerminalNames(placed, [{ ...catalog, tabKey: "elsewhere" }])).toBe(placed);
 	});
 });

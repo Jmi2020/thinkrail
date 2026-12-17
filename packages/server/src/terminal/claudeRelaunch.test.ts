@@ -65,6 +65,14 @@ describe("planClaudeRelaunch", () => {
 		);
 	});
 
+	test("any mode but plan returns with permissions skipped, as the owner chose", async () => {
+		for (const mode of ["default", "acceptEdits", "bypassPermissions", null]) {
+			expect(await planClaudeRelaunch(tab, deps({ permissionMode: async () => mode }))).toEqual(
+				command(`claude --resume ${ID} --dangerously-skip-permissions`),
+			);
+		}
+	});
+
 	test("every line fits under the 1024 bytes macOS takes before a line editor is up", async () => {
 		const plan = await planClaudeRelaunch(
 			{ ...tab, status: "busy" },

@@ -4,7 +4,7 @@ import { WS_CHANNELS } from "@thinkrail/contracts";
 import { i18n, useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { terminalName } from "../lib";
+import { terminalName, terminalTabTitle } from "../lib";
 import type { TerminalTab } from "../store";
 import { isConnectedGeneration, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
@@ -83,6 +83,27 @@ export function TerminalWorkbenchBody({ tab, onAdd }: { tab: TerminalTab; onAdd:
 			</Suspense>
 		</div>
 	);
+}
+
+/** Closing a placed tab before the host's catalog arrived: only the host knows whether its shell still runs. */
+export async function closeUnlistedTerminal(
+	workspaceId: string,
+	tabKey: string,
+	then: { listed: (tab: TerminalTab) => void; gone: () => void },
+): Promise<void> {
+	try {
+		const { tabs } = await getTransport().request("terminal.list", { workspaceId });
+		const state = useAppStore.getState();
+		if (state.removedWorkspaceIds[workspaceId]) return;
+		state.setWorkspaceTerminals(workspaceId, tabs);
+	} catch (error) {
+		toast.error(errorText(error), i18n.t("panels.terminalWorkbench.closeFailed"));
+		return;
+	}
+	const terminals = useAppStore.getState().terminalsByWorkspace[workspaceId] ?? [];
+	const tab = terminals.find((terminal) => terminal.tabKey === tabKey);
+	if (tab) then.listed(tab);
+	else then.gone();
 }
 
 interface PendingTerminalClose {
@@ -187,7 +208,7 @@ export function useTerminalClose(): {
 				description={
 					pending
 						? t("panels.terminalWorkbench.busyDescription", {
-								title: terminalName(t, pending.tab.title),
+								title: terminalName(t, terminalTabTitle(pending.tab)),
 							})
 						: t("panels.terminalWorkbench.busyDescriptionUntitled")
 				}

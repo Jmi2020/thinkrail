@@ -354,7 +354,10 @@ treatment.
   identity and no inactive body. `TerminalWorkbenchBody` receives its New-terminal callback from the shell,
   so it stays arrangement-agnostic while a center placement can capture its owning group. Host attachment
   remains globally exclusive per identity, so selecting the
-  same terminal in another client triggers the existing takeover/detached/reclaim flow. Terminal catalog
+  same terminal in another client triggers the existing takeover/detached/reclaim flow. A tab restored from
+  the local view can be closed before the catalog arrives: `closeUnlistedTerminal` reads the catalog first and
+  closes through the host, because dropping only the placement would leave the shell, and the Claude Code
+  session the host keeps reopening in it, running with no tab. Terminal catalog
   hydration is connection-generation stamped, and its full-snapshot push subscription is established before
   `terminal.list`: a push that lands after the read starts wins, while the transport's synchronously replayed
   cached push is correctly treated as the read baseline. Only explicit `terminal.close` kills a PTY, with the existing busy-shell confirmation; confirming a force-close retains

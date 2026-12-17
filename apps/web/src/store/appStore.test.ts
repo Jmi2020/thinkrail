@@ -5698,6 +5698,16 @@ test("the host catalog confirms a reservation while retaining its one-shot comma
 	expect(useAppStore.getState().layoutIntents).toHaveLength(1);
 });
 
+test("a session name travels beside the tab's title, so the next terminal still counts up", () => {
+	const named = { tabKey: "one", title: "Terminal 1", sessionName: "Fix the login test" };
+	useAppStore.getState().setWorkspaceTerminals("w1", [named]);
+	expect(useAppStore.getState().terminalsByWorkspace.w1).toEqual([{ ...named, workspaceId: "w1" }]);
+	useAppStore.getState().addTerminal("w1");
+	expect(useAppStore.getState().terminalsByWorkspace.w1?.at(-1)?.title).toBe("Terminal 2");
+	useAppStore.getState().setWorkspaceTerminals("w1", [{ tabKey: "one", title: "Terminal 1" }]);
+	expect(useAppStore.getState().terminalsByWorkspace.w1?.[0]?.sessionName).toBeUndefined();
+});
+
 test("hidden terminal seeding stays non-activating, idempotent, and atomically rejectable", () => {
 	useAppStore
 		.getState()
