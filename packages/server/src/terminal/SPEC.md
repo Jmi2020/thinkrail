@@ -19,10 +19,13 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   workbench placement) and the PTY behind each tab, keyed by
   `(workspaceId, tabKey)`; batched output on `terminal.data` plus `terminal.exit` / `terminal.detached`
   (addressed) and `terminal.tabs` (broadcast), via injected publishers; the bounded per-terminal output
-  recorder replayed on attach; the working-directory lookup behind terminal links (`processCwd.ts`).
+  recorder replayed on attach; the working-directory lookup behind terminal links (`processCwd.ts`); and which
+  tab runs which Claude Code session, remembered across host runs (`claudeTabs.ts`, `claudeSessions.ts`,
+  `claudeRelaunch.ts`).
 - **Public surface (barrel):** `reserveTerminal`, `attachTerminal`, `listTerminals`, `writeTerminal`,
   `resizeTerminal`, `closeTerminalTab`, `resumeClientTerminals`, `closeWorkspaceTerminals`,
-  `persistTerminalSessions`, `reviveTerminalSessions`, `closeAllTerminals`, `clearTerminalClient`,
+  `persistTerminalSessions`, `reviveTerminalSessions`, `startClaudeTabs`, `settleClaudeTabs`,
+  `closeAllTerminals`, `clearTerminalClient`,
   `resetTerminalState` (test seam), `setTerminalPublisher`,
   `setTerminalTabsPublisher`; an accepted `writeTerminal` returns its owning workspace id (a displaced
   caller returns `null`), so the host can attribute accepted input to a workspace, and its optional
@@ -34,9 +37,9 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   unknown id *and* for a caller the PTY is not attached to — the same attached-client gate `writeTerminal`
   and `resizeTerminal` use, so another client learns nothing about the terminal's directories; the
   `TerminalDeliveryResult` type shared with the host publisher adapter.
-- **Allowed deps:** `persistence`, `contracts` (`WS_CHANNELS`, `TerminalWindowsShell`), `bun-pty`,
-  `Bun.which`, `Bun.spawnSync` (`id -un`), `Bun.spawn` (`ps`, `lsof` — argv only, never a shell command line),
-  Node `fs` and `fs/promises` (`/proc`), `process.env`.
+- **Allowed deps:** `persistence`, `log`, `contracts` (`WS_CHANNELS`, `TerminalWindowsShell`), `bun-pty`,
+  `Bun.which`, `Bun.spawnSync` (`id -un`), `Bun.spawn` (`ps`, `lsof`, `tmux` — argv only, never a shell command
+  line), Node `fs` and `fs/promises` (`/proc`; reading Claude Code's own folder, never writing it), `process.env`.
 - **Forbidden:** `host`; sibling features. No WebSocket type crosses this boundary — clients are opaque keys.
 
 ## Decisions
@@ -118,8 +121,9 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
 - **Catalog reservation and PTY attachment are separate.** `reserveTerminal` idempotently records a
   client-minted tab identity without spawning. A new reservation is transactional: validate and insert,
   persist the complete catalog, then publish membership; persistence failure removes the in-memory insertion
-  and publishes nothing. `attachTerminal` remains idempotent get-or-create and the only way a PTY is born.
-  This is not a liveness split: a client still never holds the only pointer to a running shell.
+  and publishes nothing. `attachTerminal` remains idempotent get-or-create, and a PTY is born only there or
+  when a remembered Claude session returns after a host restart (below), which starts the tab's shell with no
+  client attached. This is not a liveness split: a client still never holds the only pointer to a running shell.
 - **The default terminal is a host-composed creation handshake, not layout seeding.** `host` sees the
   workspace's durable pending marker, calls `reserveTerminal` with its deterministic key, and asks
   `workspaces` to clear the marker only after catalog persistence succeeds. Retrying is idempotent; closing
@@ -186,6 +190,46 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   picture. A failed spawn does not consume the pending recording, so correcting the shell and retrying the
   same tab still restores it. Recordings are best-effort, so an unclean exit gives back the right tabs with
   blank screens.
+- **A tab knows its Claude Code session, and the session outlives the host** (`claudeTabs.ts`). Claude Code
+  publishes `<config dir>/sessions/<pid>.json` per live session (config dir: `CLAUDE_CONFIG_DIR`, else
+  `~/.claude`). Every 2 s, and at once when that folder gains a session or loses a tracked one, one `ps`
+  snapshot matches each interactive CLI session to the tab whose shell it descends from; of several, the one
+  nearest the shell wins, so a run started *by* Claude never takes the tab. A tab showing a tmux client matches
+  the session inside that tmux session. The session's name travels as `TerminalTabInfo.sessionName` beside the
+  untouched `title`, so "Terminal N" numbering holds and the tab has a name to fall back to. Nothing here runs
+  on Windows, which has no process-table lookup.
+- **What is remembered:** session id, name, folder, last status, tmux session, and whether `pm lead` runs it,
+  in `claude-tabs.json`, saved on every change. It is apart from `terminals.json` because status changes
+  often and that file carries every recording. A failed probe changes nothing.
+- **Only the host can tell "closed by the user" from "closed with the host".** Claude Code exits the same way
+  on `/exit`, Ctrl-C, SIGTERM and a hang-up, so the judgement is about timing. A session is forgotten when its
+  tab closes, or when it ended while the host kept running for 5 s. `settleClaudeTabs` runs first in both
+  shutdown paths: it stops the watch, so the host's own teardown is never read as the user's, and forgets a
+  session that ended at least 1 s earlier, so `/exit` followed by quitting counts as closed. An exit inside
+  that last second is kept: a system shutdown signals the host and the sessions together.
+- **A killed session is not a closed one.** A clean exit turns focus reporting (`?1004`) off; a SIGKILL or an
+  out-of-memory kill cannot. A session that vanished with it still on, both when first missed and 5 s later, is
+  kept for the next host run. The mode is in the output stream, so there is no race with the process table; the
+  leftover session file is no signal, because other Claude Code processes sweep it within a second. Ambiguous
+  evidence reads as closed: wrongly reviving a session the user ended is the worse mistake.
+- **Remembered sessions return without being looked at.** `startClaudeTabs` opens their tabs' shells one at a
+  time (the next when the previous session is seen, or after 20 s), because a hidden tab never attaches and
+  its session would stay unreachable to other sessions' messages. Attaching a tab first takes its turn early.
+  Each session gets one attempt per host run.
+- **The relaunch is typed into the tab's real shell** (`claudeRelaunch.ts`), like the client's
+  `initialCommand`, so a prompt remains when Claude exits. The shell starts in the session's folder; the line
+  is typed once the line editor is up (bracketed paste on, or 5 s), never type-ahead, which a startup file can
+  swallow and macOS caps at 1024 bytes. The id must be a UUID and everything else is single-quoted.
+  - `--dangerously-skip-permissions` is always passed: Claude Code never restores that mode itself, and it holds
+    messages between sessions of different modes.
+  - A session whose transcript last recorded plan mode returns with `--permission-mode plan
+    --allow-dangerously-skip-permissions` instead; the plain flag would drop the plan gate.
+  - A session that was not idle also gets a message telling it what happened and to check before repeating
+    anything. An idle one just waits.
+  - A session with no transcript, or one a live process already holds (after up to 10 s for an old process to
+    finish exiting), is not started: two processes on one transcript lose messages.
+  - A tab that showed tmux reattaches while that tmux session still holds a Claude session. A `pm lead` session
+    that is gone returns through `pm lead --resume`, never a bare resume, and not while another is running.
 - **Terminal links resolve against the program that printed them** (`processCwd.ts`). A relative path in
   output is relative to whatever program wrote it — `cd sub && pytest` prints `tests/x.py` relative to `sub`,
   not to the worktree. There is no shell integration (no injected rc file or OSC 7), so the host asks the OS:
@@ -264,6 +308,16 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   resolves; the resolved name maps back to the host uid; a real PTY spawned by a host *started* with
   leaked variables and no `USER` sees only the filtered environment, its account checked through `id -u`
   rather than the implementation's own lookup.
+- `claudeSessions.test.ts` — session-file parsing and its rejects, matching through the process tree (nearest
+  wins, nested and unrelated sessions ignored, tmux clients), a failed snapshot answering nothing, and the last
+  permission mode found far from a transcript's end.
+- `claudeTabs.test.ts` — on an injected clock: follow, forget after 5 s, killed versus closed, settle's 1 s
+  rule, no change after settling, one attempt per run, the one-at-a-time queue and its 20 s cap, one tab per
+  session.
+- `claudeRelaunch.test.ts` — each command form, quoting, hostile ids and names, and every reason not to start.
+- `claudeTabs.integration.test.ts` — a fake `claude` in real shells: the tab takes the name, the session returns
+  in its folder with no client attached, and an exited session, a closed tab and an archived workspace do not
+  return.
 - `terminalManager.test.ts` — transactional durable reservation without spawn, catalog bounds, rejection
   of malformed write data and out-of-range or non-integer grid sizes on resize and attach, attach
   idempotency (incl. concurrent), takeover, displaced-client rejection, tab-list broadcast, close/busy,

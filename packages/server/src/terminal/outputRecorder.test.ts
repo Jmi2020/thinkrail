@@ -259,3 +259,16 @@ describe("replay disabled", () => {
 		expect(recorder.snapshot()).toBe("");
 	});
 });
+
+test("reports focus reporting left on, across split reads, without ever replaying it", () => {
+	const recorder = createOutputRecorder();
+	expect(recorder.focusReporting()).toBe(false);
+	recorder.push("\x1b[?1049h\x1b[?10");
+	recorder.push("04h");
+	expect(recorder.focusReporting()).toBe(true);
+	recorder.push("\x1b[?1004l\x1b[?1049lbye\n");
+	expect(recorder.focusReporting()).toBe(false);
+	recorder.push("\x1b[?1004h");
+	expect(recorder.snapshot()).toContain("bye");
+	expect(recorder.snapshot()).not.toContain("1004");
+});

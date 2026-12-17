@@ -272,7 +272,8 @@ dependency. This keeps test process drivers outside both launchers and the serve
 
 12. **A shell belongs to a tab, and the host owns the mapping.** Terminals are keyed by
     `(workspaceId, tabKey)`; `terminal.reserve` may durably establish the catalog tab without a process, while
-    one idempotent `terminal.attach` remains the only way its PTY is born. Reservation persists before
+    one idempotent `terminal.attach` is how its PTY is born, except that a tab whose Claude Code session is
+    returning after a host restart starts without a client. Reservation persists before
     publishing membership and rolls back its in-memory insertion if persistence fails. This separation lets a
     synchronized hidden default placement survive reload and another client without starting a shell. The
     client keeps no tab→shell pointer of its own. Shells are **owner-scoped**, matching `history`/`todos`/`templates`, so

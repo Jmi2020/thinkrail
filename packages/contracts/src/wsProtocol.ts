@@ -149,6 +149,8 @@ export const INITIAL_TERMINAL_TAB_KEY = "thinkrail-initial";
 export interface TerminalTabInfo {
 	tabKey: string;
 	title: string;
+	/** The Claude Code session running in this tab, shown instead of `title`. */
+	sessionName?: string;
 }
 
 export interface TerminalTabsPush {

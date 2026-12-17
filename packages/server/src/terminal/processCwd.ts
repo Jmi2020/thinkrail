@@ -118,13 +118,13 @@ export function createWorkingDirectoryCache(options: {
 	};
 }
 
-function spawnPiped(argv: string[]) {
+function spawnPiped(argv: string[], env: Record<string, string>) {
 	try {
 		return Bun.spawn(argv, {
 			stdin: "ignore",
 			stdout: "pipe",
 			stderr: "ignore",
-			env: { PATH: SYSTEM_TOOL_PATH },
+			env,
 			windowsHide: true,
 		});
 	} catch {
@@ -138,7 +138,17 @@ export async function runSystemTool(
 ): Promise<ToolRun | null> {
 	const [name, ...args] = argv;
 	const executable = name === undefined ? null : systemTool(name);
-	const child = executable ? spawnPiped([executable, ...args]) : null;
+	return executable
+		? runExecutable([executable, ...args], { PATH: SYSTEM_TOOL_PATH }, timeoutMs)
+		: null;
+}
+
+export async function runExecutable(
+	argv: readonly string[],
+	env: Record<string, string>,
+	timeoutMs = SYSTEM_TOOL_TIMEOUT_MS,
+): Promise<ToolRun | null> {
+	const child = spawnPiped([...argv], env);
 	if (!child) return null;
 	let timedOut = false;
 	const timer = setTimeout(() => {

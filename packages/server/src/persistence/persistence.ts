@@ -664,6 +664,25 @@ export function saveTerminalSessions(sessions: PersistedTerminalSessions): void 
 	writeJsonAtomic("terminals.json", sessions);
 }
 
+export interface PersistedClaudeTab {
+	sessionId: string;
+	cwd: string;
+	status: string;
+	name?: string;
+	tmuxSession?: string;
+	pmLead?: true;
+}
+
+export type PersistedClaudeTabs = Record<string, Record<string, PersistedClaudeTab>>;
+
+export function loadClaudeTabs(): PersistedClaudeTabs {
+	return readJson<PersistedClaudeTabs>("claude-tabs.json", {}, isRecord);
+}
+
+export function saveClaudeTabs(tabs: PersistedClaudeTabs): void {
+	writeJsonAtomic("claude-tabs.json", tabs);
+}
+
 /** A persisted model list keeps only entries that still identify a model; anything else is dropped, not repaired. */
 function storedModels(value: unknown): WireModel[] {
 	if (!Array.isArray(value)) return [];

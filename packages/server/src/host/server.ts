@@ -173,8 +173,10 @@ import {
 	persistTerminalSessions,
 	resumeClientTerminals,
 	reviveTerminalSessions,
+	settleClaudeTabs,
 	setTerminalPublisher,
 	setTerminalTabsPublisher,
+	startClaudeTabs,
 } from "../terminal";
 import { watchUserThemes } from "../themes";
 import { isTodoToolEnd, maybeAttachChangeArtifacts } from "../todos";
@@ -1283,6 +1285,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	);
 	reviveTerminalSessions();
 	for (const workspace of loadWorkspaces()) provisionInitialTerminal(workspace);
+	startClaudeTabs();
 
 	if (projectPath) {
 		try {
@@ -1297,6 +1300,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const stop = (): void => {
 		if (stopping) return;
 		stopping = true;
+		settleClaudeTabs();
 		clearInterval(reviewRefreshTimer);
 		clearInterval(abandonmentSummaryTimer);
 		abandonmentReports.flush();
@@ -1331,6 +1335,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	};
 	const shutdown = (): Promise<void> => {
 		shutdownPromise ??= (async () => {
+			settleClaudeTabs();
 			stopHostUpdateChecks();
 			await Promise.allSettled([
 				settleSessionsForShutdown(),

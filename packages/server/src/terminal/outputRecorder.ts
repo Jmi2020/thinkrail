@@ -10,6 +10,7 @@ const TRACKED_MODES: ReadonlySet<number> = new Set([
 ]);
 
 const ALT_BUFFER_MODES: ReadonlySet<number> = new Set([47, 1047, 1049]);
+const FOCUS_REPORTING_MODE = 1004;
 
 const ESC = "\u001b";
 
@@ -20,6 +21,7 @@ const PARTIAL_MODE_RE = new RegExp(`${ESC}(?:\\[\\??[0-9;]{0,16})?$`);
 export interface OutputRecorder {
 	push(chunk: string): void;
 	snapshot(): string;
+	focusReporting(): boolean;
 	restore(recorded: string): void;
 	dispose(): void;
 }
@@ -38,6 +40,7 @@ export function createOutputRecorder(options: OutputRecorderOptions = {}): Outpu
 	let recorded = "";
 	const modes = new Map<number, boolean>();
 	let inAltBuffer = false;
+	let focusReporting = false;
 	let disposed = false;
 	let carry = "";
 
@@ -46,6 +49,7 @@ export function createOutputRecorder(options: OutputRecorderOptions = {}): Outpu
 			const mode = Number.parseInt(raw, 10);
 			if (Number.isNaN(mode)) continue;
 			if (ALT_BUFFER_MODES.has(mode)) inAltBuffer = enabled;
+			else if (mode === FOCUS_REPORTING_MODE) focusReporting = enabled;
 			else if (TRACKED_MODES.has(mode)) modes.set(mode, enabled);
 		}
 	};
@@ -96,12 +100,14 @@ export function createOutputRecorder(options: OutputRecorderOptions = {}): Outpu
 			for (const [mode, enabled] of modes) prefix.push(`\x1b[?${mode}${enabled ? "h" : "l"}`);
 			return `${prefix.join("")}${recorded}`;
 		},
+		focusReporting: () => focusReporting,
 		restore(previous) {
 			if (disposed || maxChars <= 0) return;
 			// Parse, never copy: a verbatim snapshot puts its mode preamble in the body — see SPEC.md.
 			recorded = "";
 			consume(previous);
 			inAltBuffer = false;
+			focusReporting = false;
 		},
 		dispose() {
 			disposed = true;

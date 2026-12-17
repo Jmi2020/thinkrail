@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import type {
 	TerminalDataPush,
 	TerminalDetachedPush,
@@ -7,13 +8,27 @@ import type {
 } from "@thinkrail/contracts";
 import { TERMINAL_REPLAY_KB, WS_CHANNELS } from "@thinkrail/contracts";
 import { type IPty, spawn } from "bun-pty";
+import { logger } from "../log";
 import {
+	loadClaudeTabs,
 	loadConfig,
 	loadTerminalSessions,
 	loadWorkspaces,
+	type PersistedClaudeTab,
+	type PersistedClaudeTabs,
 	type PersistedTerminalSessions,
+	saveClaudeTabs,
 	saveTerminalSessions,
 } from "../persistence";
+import { planClaudeRelaunch, systemClaudeRelaunch } from "./claudeRelaunch";
+import {
+	claudeConfigDir,
+	isClaudeSessionId,
+	probeClaudeTabs,
+	systemClaudeProbe,
+	watchClaudeSessions,
+} from "./claudeSessions";
+import { createClaudeTabTracker } from "./claudeTabs";
 import { createTerminalCompletionQueue } from "./completionQueue";
 import {
 	createOutputBatcher,
@@ -57,6 +72,11 @@ const MAX_TERMINAL_TABS_PER_WORKSPACE = 256;
 const MAX_TERMINAL_TAB_KEY_LENGTH = 500;
 const MAX_TERMINAL_TITLE_LENGTH = 1000;
 
+const BRACKETED_PASTE_ON = "\u001b[?2004h";
+const LINE_EDITOR_WAIT_MS = 5_000;
+
+const log = logger("terminal");
+
 const terminals = new Map<string, TerminalEntry>();
 const ptyByTab = new Map<string, string>();
 const tabsByWorkspace = new Map<string, TabRecord[]>();
@@ -66,6 +86,11 @@ const TAB_INDEX_SEP = "\u0000";
 
 function tabIndex(workspaceId: string, tabKey: string): string {
 	return `${workspaceId}${TAB_INDEX_SEP}${tabKey}`;
+}
+
+function parseTabIndex(index: string): { workspaceId: string; tabKey: string } {
+	const at = index.indexOf(TAB_INDEX_SEP);
+	return { workspaceId: index.slice(0, at), tabKey: index.slice(at + TAB_INDEX_SEP.length) };
 }
 
 let pushToClient: PushToClient = () => "unavailable";
@@ -84,6 +109,60 @@ function membershipChanged(workspaceId: string): void {
 	broadcastTabs(workspaceId, listTerminals(workspaceId));
 	persistTerminalSessions();
 }
+
+function entryForTab(index: string): TerminalEntry | undefined {
+	const id = ptyByTab.get(index);
+	return id === undefined ? undefined : terminals.get(id);
+}
+
+const claudeProbe = systemClaudeProbe();
+const claudeRelaunch = systemClaudeRelaunch();
+
+const claudeTabs = createClaudeTabTracker({
+	shells: () =>
+		new Map(
+			[...terminals.values()].map((entry) => [
+				tabIndex(entry.workspaceId, entry.tabKey),
+				entry.pty.pid,
+			]),
+		),
+	focusReportingOn: (index) => entryForTab(index)?.recorder.focusReporting() ?? false,
+	open: (index) => {
+		const { workspaceId, tabKey } = parseTabIndex(index);
+		if (!entryForTab(index)) startTab(workspaceId, tabKey, null, {});
+	},
+	renamed: (index) => {
+		const { workspaceId } = parseTabIndex(index);
+		broadcastTabs(workspaceId, listTerminals(workspaceId));
+	},
+	save: (tabs) => {
+		const saved: PersistedClaudeTabs = {};
+		for (const [index, tab] of tabs) {
+			const { workspaceId, tabKey } = parseTabIndex(index);
+			saved[workspaceId] = { ...saved[workspaceId], [tabKey]: tab };
+		}
+		try {
+			saveClaudeTabs(saved);
+		} catch (error) {
+			log.warn("could not save which tabs run Claude sessions", error);
+		}
+	},
+	probe: (shells, current) =>
+		shells.size === 0
+			? Promise.resolve({ matched: new Map(), running: () => false })
+			: probeClaudeTabs(shells, current, claudeProbe),
+	plan: async (tab) => {
+		const plan = await planClaudeRelaunch(tab, claudeRelaunch);
+		if (plan.kind === "skip") log.info(`not reopening a Claude session: ${plan.reason}`);
+		return plan;
+	},
+	watch: (onChange) => watchClaudeSessions(claudeConfigDir(), onChange),
+	now: Date.now,
+	sleep: (ms) =>
+		new Promise((resolve) => {
+			setTimeout(resolve, ms).unref();
+		}),
+});
 
 const completions = createTerminalCompletionQueue((clientKey, channel, data) =>
 	pushToClient(clientKey, channel, data),
@@ -157,10 +236,28 @@ function assertTerminalCatalogCapacity(tabs: readonly TabRecord[]): void {
 	}
 }
 
+function isDirectory(path: string): boolean {
+	return statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+}
+
+function lineEditorReady(pty: IPty): Promise<void> {
+	return new Promise((resolve) => {
+		const finish = (): void => {
+			clearTimeout(timer);
+			listener.dispose();
+			resolve();
+		};
+		const timer = setTimeout(finish, LINE_EDITOR_WAIT_MS);
+		const listener = pty.onData((data) => {
+			if (data.includes(BRACKETED_PASTE_ON)) finish();
+		});
+	});
+}
+
 function spawnForTab(
 	workspaceId: string,
 	tabKey: string,
-	clientKey: string,
+	clientKey: string | null,
 	size: { cols?: number; rows?: number },
 	revived: string | undefined,
 ): { id: string; entry: TerminalEntry } {
@@ -173,11 +270,13 @@ function spawnForTab(
 		cols: size.cols ?? DEFAULT_PTY_SIZE.cols,
 		rows: size.rows ?? DEFAULT_PTY_SIZE.rows,
 	};
+	const index = tabIndex(workspaceId, tabKey);
+	const returning = claudeTabs.returning(index);
 	let pty: IPty;
 	try {
 		pty = spawn(shell, terminalShellArgs(process.platform), {
 			name: "xterm-256color",
-			cwd: ws.worktreePath,
+			cwd: returning && isDirectory(returning.cwd) ? returning.cwd : ws.worktreePath,
 			...grid,
 			env: terminalPtyEnv(process.platform, process.env),
 		});
@@ -209,7 +308,15 @@ function spawnForTab(
 		grid,
 	};
 	terminals.set(id, entry);
-	ptyByTab.set(tabIndex(workspaceId, tabKey), id);
+	ptyByTab.set(index, id);
+	if (returning) {
+		void claudeTabs.relaunch(index, {
+			ready: lineEditorReady(pty),
+			type: (command) => {
+				if (terminals.get(id) === entry) pty.write(`${command}\r`);
+			},
+		});
+	}
 
 	pty.onData((data) => {
 		recorder.push(data);
@@ -218,7 +325,6 @@ function spawnForTab(
 	pty.onExit(({ exitCode }) => {
 		if (terminals.get(id) !== entry) return;
 		terminals.delete(id);
-		const index = tabIndex(entry.workspaceId, entry.tabKey);
 		ptyByTab.delete(index);
 		const finalScreen = recorder.snapshot();
 		if (finalScreen) pendingReplay.set(index, finalScreen);
@@ -233,6 +339,18 @@ function spawnForTab(
 		}
 	});
 	return { id, entry };
+}
+
+function startTab(
+	workspaceId: string,
+	tabKey: string,
+	clientKey: string | null,
+	size: { cols?: number; rows?: number },
+): { id: string; entry: TerminalEntry } {
+	const index = tabIndex(workspaceId, tabKey);
+	const started = spawnForTab(workspaceId, tabKey, clientKey, size, pendingReplay.get(index));
+	pendingReplay.delete(index);
+	return started;
 }
 
 export function reserveTerminal(
@@ -309,9 +427,7 @@ export function attachTerminal(
 		return { id: existingId, created: false, ...(replay ? { replay } : {}) };
 	}
 
-	const revived = pendingReplay.get(index);
-	const { id, entry } = spawnForTab(workspaceId, tabKey, clientKey, options, revived);
-	pendingReplay.delete(index);
+	const { id, entry } = startTab(workspaceId, tabKey, clientKey, options);
 	if (isNewTab) membershipChanged(workspaceId);
 	const replay = entry.recorder.snapshot();
 	return { id, created: true, ...(replay ? { replay } : {}) };
@@ -328,7 +444,10 @@ export function terminalCwds(
 }
 
 export function listTerminals(workspaceId: string): TerminalTabInfo[] {
-	return tabsFor(workspaceId).map(({ tabKey, title }) => ({ tabKey, title }));
+	return tabsFor(workspaceId).map(({ tabKey, title }) => {
+		const sessionName = claudeTabs.name(tabIndex(workspaceId, tabKey));
+		return { tabKey, title, ...(sessionName === undefined ? {} : { sessionName }) };
+	});
 }
 
 function attachedEntry(id: string, caller: string): TerminalEntry | undefined {
@@ -401,6 +520,7 @@ export function closeTerminalTab(
 	tabs.splice(position, 1);
 	pendingReplay.delete(index);
 	if (entry && id) disposeTerminalEntry(id, entry);
+	claudeTabs.forget(index);
 	membershipChanged(workspaceId);
 	return { closed: true, busy: false };
 }
@@ -413,6 +533,7 @@ export function resumeClientTerminals(clientKey: string): void {
 }
 
 export function closeWorkspaceTerminals(workspaceId: string): void {
+	const closing = tabsFor(workspaceId).map(({ tabKey }) => tabIndex(workspaceId, tabKey));
 	for (const [id, entry] of terminals) {
 		if (entry.workspaceId === workspaceId) disposeTerminalEntry(id, entry);
 	}
@@ -420,6 +541,7 @@ export function closeWorkspaceTerminals(workspaceId: string): void {
 	for (const key of pendingReplay.keys()) {
 		if (key.startsWith(`${workspaceId}${TAB_INDEX_SEP}`)) pendingReplay.delete(key);
 	}
+	claudeTabs.forget(...closing);
 	membershipChanged(workspaceId);
 }
 
@@ -457,6 +579,32 @@ export function reviveTerminalSessions(): void {
 		}
 		if (restored.length > 0) tabsByWorkspace.set(workspaceId, restored);
 	}
+	claudeTabs.reset();
+	const remembered = loadClaudeTabs();
+	for (const [workspaceId, tabs] of tabsByWorkspace) {
+		for (const { tabKey } of tabs) {
+			const tab = remembered[workspaceId]?.[tabKey];
+			if (isRememberedClaudeTab(tab)) claudeTabs.restore(tabIndex(workspaceId, tabKey), tab);
+		}
+	}
+}
+
+function isRememberedClaudeTab(tab: PersistedClaudeTab | undefined): tab is PersistedClaudeTab {
+	return (
+		isClaudeSessionId(tab?.sessionId) &&
+		typeof tab?.cwd === "string" &&
+		typeof tab.status === "string" &&
+		(tab.name === undefined || typeof tab.name === "string") &&
+		(tab.tmuxSession === undefined || typeof tab.tmuxSession === "string")
+	);
+}
+
+export function startClaudeTabs(): void {
+	if (process.platform !== "win32") claudeTabs.start();
+}
+
+export function settleClaudeTabs(): void {
+	claudeTabs.settle();
 }
 
 export function clearTerminalClient(clientKey: string): void {
@@ -464,6 +612,7 @@ export function clearTerminalClient(clientKey: string): void {
 }
 
 export function resetTerminalState(): void {
+	claudeTabs.reset();
 	closeAllTerminals();
 	terminals.clear();
 	ptyByTab.clear();
